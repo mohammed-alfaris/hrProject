@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Employee Self-Service</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Public+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-primary-fixed-variant": "#343d96",
+                        "surface-container-high": "#e8e8e8",
+                        "on-secondary-container": "#217128",
+                        "inverse-on-surface": "#f1f1f1",
+                        "inverse-surface": "#2f3131",
+                        "surface-dim": "#dadada",
+                        "surface-bright": "#f9f9f9",
+                        "tertiary-fixed": "#ffdad6",
+                        "on-tertiary-fixed": "#410003",
+                        "on-tertiary-fixed-variant": "#93000e",
+                        "outline": "#767683",
+                        "on-tertiary": "#ffffff",
+                        "background": "#f9f9f9",
+                        "secondary-fixed": "#a3f69c",
+                        "on-background": "#1a1c1c",
+                        "outline-variant": "#c6c5d4",
+                        "tertiary-fixed-dim": "#ffb4ac",
+                        "primary": "#000666",
+                        "surface-container-lowest": "#ffffff",
+                        "surface-container-low": "#f3f3f3",
+                        "secondary": "#1b6d24",
+                        "error-container": "#ffdad6",
+                        "on-primary-fixed": "#000767",
+                        "error": "#ba1a1a",
+                        "surface-container-highest": "#e2e2e2",
+                        "on-secondary-fixed-variant": "#005312",
+                        "on-primary-container": "#8690ee",
+                        "on-surface": "#1a1c1c",
+                        "on-error": "#ffffff",
+                        "surface-variant": "#e2e2e2",
+                        "primary-container": "#1a237e",
+                        "surface": "#f9f9f9",
+                        "secondary-fixed-dim": "#88d982",
+                        "primary-fixed-dim": "#bdc2ff",
+                        "inverse-primary": "#bdc2ff",
+                        "surface-tint": "#4c56af",
+                        "on-primary": "#ffffff",
+                        "on-tertiary-container": "#ff635a",
+                        "on-surface-variant": "#454652",
+                        "on-secondary": "#ffffff",
+                        "primary-fixed": "#e0e0ff",
+                        "secondary-container": "#a0f399",
+                        "on-error-container": "#93000a",
+                        "surface-container": "#eeeeee",
+                        "on-secondary-fixed": "#002204",
+                        "tertiary": "#400003",
+                        "tertiary-container": "#670007"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "sidebar-width": "260px",
+                        "container-margin": "24px",
+                        "unit": "4px",
+                        "density-compact": "8px",
+                        "density-comfortable": "16px",
+                        "gutter": "16px"
+                    },
+                    "fontFamily": {
+                        "title-sm": ["Inter"],
+                        "data-tabular": ["Inter"],
+                        "label-caps": ["Inter"],
+                        "headline-md": ["Public Sans"],
+                        "body-md": ["Inter"],
+                        "display-lg": ["Public Sans"],
+                        "body-sm": ["Inter"]
+                    },
+                    "fontSize": {
+                        "title-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+                        "data-tabular": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+                        "label-caps": ["12px", { "lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "700" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "display-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+        .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+    </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface font-body-md antialiased overflow-hidden h-screen w-screen flex justify-center">
+<!-- Mobile Constraint Wrapper -->
+<div class="w-full max-w-[428px] h-full relative bg-background shadow-xl flex flex-col">
+<!-- TopAppBar -->
+<header class="fixed top-0 left-0 w-full max-w-[428px] mx-auto z-50 flex items-center justify-between px-4 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800" style="position: absolute;">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full overflow-hidden bg-surface-container-high border border-outline-variant flex items-center justify-center">
+<span class="font-title-sm text-title-sm text-primary">HR</span>
+</div>
+<h1 class="font-public-sans text-sm font-semibold tracking-tight text-indigo-900 dark:text-indigo-400">Employee Portal</h1>
+</div>
+<button class="p-2 hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-95 transition-transform duration-150 rounded-full text-indigo-900 dark:text-indigo-400">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+</button>
+</header>
+<!-- Main Content Scrollable Area -->
+<main class="flex-1 overflow-y-auto pt-20 pb-24 px-container-margin">
+<!-- Welcome Section -->
+<div class="mb-6">
+<h2 class="font-display-lg text-display-lg text-primary">Good Morning,</h2>
+<p class="font-headline-md text-headline-md text-on-surface">Tariq Al-Fayed</p>
+</div>
+<!-- Action Area: Attendance Card -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 shadow-sm mb-6 flex flex-col items-center relative overflow-hidden">
+<!-- Decorative Map Background -->
+<div class="absolute inset-0 opacity-10 pointer-events-none" data-alt="subtle abstract roadmap lines on white background showing geolocation concept" data-location="Amman" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuC_BmnVrwmmQOhqXSrSeZgefZ_mt7gNKXEZYNxj9eiljLit4opIRF5M7yUFAcIbYlJM4sHhqGgdDbkHq7BDXtC3jSOx3zhzaKdjouqLAcoUEPIlG03yVfEG3jkUheEdzCzCdNGLxOQLus4MW2eg820SquDUArU5W1tz2xh-6lD-JgrwcsV_SFGG2nZmm6Y8I6LxGOTypL4FMjdWuAuThUiHFJTW2Z3iXY6brmmTU2zOpTa7JfNQwkn3_S6ySTP4Phz-2EBpoUqcDkrY'); background-size: cover; background-position: center;"></div>
+<div class="relative z-10 w-full flex flex-col items-center">
+<!-- Geofencing Status -->
+<div class="inline-flex items-center gap-2 bg-[#E8F5E9] text-[#2E7D32] px-4 py-2 rounded-full border border-[#C8E6C9] mb-4">
+<span class="material-symbols-outlined text-[18px]" data-icon="location_on" style="font-variation-settings: 'FILL' 1;">location_on</span>
+<span class="font-label-caps text-label-caps">Inside Area: Amman HQ</span>
+</div>
+<!-- Current Time -->
+<div class="text-center mb-6">
+<div class="font-display-lg text-display-lg text-on-surface mb-1">08:42 AM</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Sunday, October 15</div>
+</div>
+<!-- Large Check-in Button -->
+<button class="w-full py-4 rounded-full bg-primary text-on-primary shadow-[0_8px_24px_rgba(0,6,102,0.25)] hover:bg-primary-container active:scale-95 transition-all duration-200 flex items-center justify-center gap-2">
+<span class="material-symbols-outlined" data-icon="fingerprint" style="font-variation-settings: 'FILL' 1;">fingerprint</span>
+<span class="font-title-sm text-title-sm">Check-in Now</span>
+</button>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-3 text-center">Shift starts at 09:00 AM</p>
+</div>
+</div>
+<!-- Leave Balance Section -->
+<div class="mb-6">
+<div class="flex justify-between items-center mb-4">
+<h3 class="font-title-sm text-title-sm text-on-surface">Balances</h3>
+<button class="font-body-sm text-body-sm text-primary flex items-center hover:underline">
+                        View All <span class="material-symbols-outlined text-[16px] ml-1" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<div class="grid grid-cols-2 gap-4">
+<!-- Annual Leave Card -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 shadow-sm relative overflow-hidden group">
+<div class="absolute top-0 right-0 w-16 h-16 bg-primary opacity-5 rounded-bl-full transform translate-x-4 -translate-y-4"></div>
+<div class="flex items-start justify-between mb-2">
+<div class="w-8 h-8 rounded-full bg-primary-fixed flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[18px]" data-icon="flight_takeoff">flight_takeoff</span>
+</div>
+</div>
+<div class="font-display-lg text-display-lg text-on-surface">14</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant mt-1">Annual Days</div>
+</div>
+<!-- Sick Leave Card -->
+<div class="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 shadow-sm relative overflow-hidden group">
+<div class="absolute top-0 right-0 w-16 h-16 bg-secondary opacity-5 rounded-bl-full transform translate-x-4 -translate-y-4"></div>
+<div class="flex items-start justify-between mb-2">
+<div class="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container">
+<span class="material-symbols-outlined text-[18px]" data-icon="medical_services">medical_services</span>
+</div>
+</div>
+<div class="font-display-lg text-display-lg text-on-surface">06</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant mt-1">Sick Days</div>
+</div>
+</div>
+</div>
+<!-- Recent Notifications -->
+<div>
+<h3 class="font-title-sm text-title-sm text-on-surface mb-4">Recent Notifications</h3>
+<div class="flex flex-col gap-3">
+<div class="bg-surface-container-lowest rounded-lg border border-outline-variant p-4 shadow-sm flex gap-4 items-start">
+<div class="w-10 h-10 rounded-full bg-surface-container-highest flex items-center justify-center shrink-0 text-on-surface-variant">
+<span class="material-symbols-outlined" data-icon="task_alt">task_alt</span>
+</div>
+<div class="flex-1">
+<h4 class="font-data-tabular text-data-tabular text-on-surface">Leave Request Approved</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">Your annual leave from Oct 20 to Oct 22 has been approved by HR.</p>
+<span class="font-body-sm text-body-sm text-outline mt-2 block text-xs">2 hours ago</span>
+</div>
+</div>
+<div class="bg-surface-container-lowest rounded-lg border border-outline-variant p-4 shadow-sm flex gap-4 items-start">
+<div class="w-10 h-10 rounded-full bg-error-container flex items-center justify-center shrink-0 text-error">
+<span class="material-symbols-outlined" data-icon="error">error</span>
+</div>
+<div class="flex-1">
+<h4 class="font-data-tabular text-data-tabular text-on-surface">Missing Punch</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">You missed a check-out punch on Thursday, Oct 12.</p>
+<span class="font-body-sm text-body-sm text-outline mt-2 block text-xs">Yesterday</span>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- BottomNavBar -->
+<nav class="fixed bottom-0 left-0 w-full max-w-[428px] mx-auto z-50 flex justify-around items-center bg-white dark:bg-slate-900 pb-safe border-t border-slate-200 dark:border-slate-800 h-16" style="position: absolute;">
+<!-- Home (Active) -->
+<button class="flex flex-col items-center justify-center text-indigo-900 dark:text-indigo-300 font-bold border-t-2 border-indigo-900 dark:border-indigo-400 py-1 w-1/4 h-full">
+<span class="material-symbols-outlined mb-1 text-[24px]" data-icon="home" style="font-variation-settings: 'FILL' 1;">home</span>
+<span class="font-public-sans text-[11px] font-medium">Home</span>
+</button>
+<!-- Attendance (Inactive) -->
+<button class="flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 py-1 w-1/4 h-full hover:bg-indigo-50 dark:hover:bg-indigo-900/20 active:opacity-70 transition-opacity">
+<span class="material-symbols-outlined mb-1 text-[24px]" data-icon="fingerprint">fingerprint</span>
+<span class="font-public-sans text-[11px] font-medium">Attendance</span>
+</button>
+<!-- Leaves (Inactive) -->
+<button class="flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 py-1 w-1/4 h-full hover:bg-indigo-50 dark:hover:bg-indigo-900/20 active:opacity-70 transition-opacity">
+<span class="material-symbols-outlined mb-1 text-[24px]" data-icon="event_busy">event_busy</span>
+<span class="font-public-sans text-[11px] font-medium">Leaves</span>
+</button>
+<!-- Profile (Inactive) -->
+<button class="flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 py-1 w-1/4 h-full hover:bg-indigo-50 dark:hover:bg-indigo-900/20 active:opacity-70 transition-opacity">
+<span class="material-symbols-outlined mb-1 text-[24px]" data-icon="person">person</span>
+<span class="font-public-sans text-[11px] font-medium">Profile</span>
+</button>
+</nav>
+</div>
+</body></html>

@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p \"C:\\\\Users\\\\Mohammed\\\\Desktop\\\\PulseHr\\\\pulse-hr-admin\\\\.claude\")",
+      "Bash(echo '{\"version\":\"0.0.1\",\"configurations\":[{\"name\":\"pulse-hr-admin\",\"runtimeExecutable\":\"npm\",\"runtimeArgs\":[\"run\",\"dev\"],\"port\":5173}]}')"
+    ]
+  }
+}

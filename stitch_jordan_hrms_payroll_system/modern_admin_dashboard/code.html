@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+
+<html dir="ltr" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Admin Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "tertiary": "#181b23",
+                        "primary-container": "#1a237e",
+                        "inverse-surface": "#303030",
+                        "on-tertiary": "#ffffff",
+                        "tertiary-fixed-dim": "#c4c6d2",
+                        "on-surface-variant": "#454652",
+                        "on-secondary-container": "#182a8e",
+                        "on-tertiary-container": "#9597a2",
+                        "inverse-primary": "#bdc2ff",
+                        "surface-container-low": "#f5f3f3",
+                        "surface-container": "#f0eded",
+                        "inverse-on-surface": "#f2f0f0",
+                        "on-primary": "#ffffff",
+                        "on-error": "#ffffff",
+                        "surface-bright": "#fbf9f8",
+                        "secondary-fixed": "#dee0ff",
+                        "surface-tint": "#4c56af",
+                        "primary-fixed-dim": "#bdc2ff",
+                        "tertiary-container": "#2c3039",
+                        "on-background": "#1b1c1c",
+                        "surface-container-high": "#eae8e7",
+                        "primary": "#000666",
+                        "primary-fixed": "#e0e0ff",
+                        "on-secondary-fixed": "#000e5e",
+                        "tertiary-fixed": "#e0e2ee",
+                        "surface-container-lowest": "#ffffff",
+                        "on-surface": "#1b1c1c",
+                        "on-primary-fixed-variant": "#343d96",
+                        "surface-variant": "#e4e2e1",
+                        "on-primary-container": "#8690ee",
+                        "outline-variant": "#c6c5d4",
+                        "error-container": "#ffdad6",
+                        "secondary": "#4555b7",
+                        "on-secondary": "#ffffff",
+                        "on-secondary-fixed-variant": "#2c3c9e",
+                        "error": "#ba1a1a",
+                        "on-error-container": "#93000a",
+                        "surface-dim": "#dcd9d9",
+                        "background": "#fbf9f8",
+                        "surface": "#fbf9f8",
+                        "on-primary-fixed": "#000767",
+                        "secondary-fixed-dim": "#bbc3ff",
+                        "secondary-container": "#8999ff",
+                        "on-tertiary-fixed-variant": "#434750",
+                        "outline": "#767683",
+                        "surface-container-highest": "#e4e2e1",
+                        "on-tertiary-fixed": "#181b24"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "stack-md": "16px",
+                        "margin-desktop": "32px",
+                        "container-max": "1440px",
+                        "gutter": "24px",
+                        "margin-mobile": "16px",
+                        "stack-lg": "24px",
+                        "unit": "8px",
+                        "stack-sm": "8px"
+                    },
+                    "fontFamily": {
+                        "h2": ["Public Sans"],
+                        "display": ["Public Sans"],
+                        "label-sm": ["Public Sans"],
+                        "h1": ["Public Sans"],
+                        "label-md": ["Public Sans"],
+                        "body-sm": ["Public Sans"],
+                        "h3": ["Public Sans"],
+                        "body-md": ["Public Sans"],
+                        "body-lg": ["Public Sans"]
+                    },
+                    "fontSize": {
+                        "h2": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "display": ["44px", { "lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "label-sm": ["12px", { "lineHeight": "14px", "fontWeight": "500" }],
+                        "h1": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "label-md": ["14px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+                        "body-sm": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "h3": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body { font-family: 'Public Sans', sans-serif; }
+        .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+        .material-symbols-outlined.fill { font-variation-settings: 'FILL' 1; }
+    </style>
+</head>
+<body class="bg-background text-on-background min-h-screen flex flex-col">
+<!-- TopAppBar (Shared Component) -->
+<header class="fixed top-0 z-50 flex justify-between items-center w-full px-6 h-16 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md shadow-sm border-b border-slate-100 dark:border-slate-800">
+<div class="flex items-center gap-4">
+<span class="text-xl font-bold text-[#1A237E] dark:text-indigo-400">HR &amp; Payroll Jordan</span>
+<div class="hidden md:flex items-center bg-slate-50 dark:bg-slate-800 rounded-full px-4 py-2 ml-4">
+<span class="material-symbols-outlined text-slate-400 text-sm">search</span>
+<input class="bg-transparent border-none focus:ring-0 text-sm w-48 ml-2 text-slate-700" placeholder="Search..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<button class="hidden sm:flex bg-[#1A237E] text-white px-4 py-2 rounded-lg font-['Public_Sans'] text-sm font-medium hover:bg-indigo-800 transition-colors active:scale-95 duration-200">
+                Process Payroll
+            </button>
+<button class="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors rounded-full active:scale-95 duration-200">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+<button class="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors rounded-full active:scale-95 duration-200">
+<span class="material-symbols-outlined">settings</span>
+</button>
+<div class="w-8 h-8 rounded-full overflow-hidden ml-2 border border-slate-200">
+<img alt="Admin Avatar" class="w-full h-full object-cover" data-alt="Profile avatar for system administrator with blue background and white text" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCrqpB50UjyT2va7lW8uIzEalZM9UA2EyYyMpclhl8ngbepRhKJNHcJY6Qy8jy2duijnPI1xZxmEyIDriApzUe1oYtk_N5TCieantf3mBN6u7p4l6Np1vjpL6Bk02KX-k0e1LPWzc06Gi_ATbWd8lUsHrSgu3mm7JNwkoZh2klzIH3y7xHEprjazMp3C_aV9bfa9j1SG-bxwsHiVr27lrOqlJRammFXmdnVGr1XVu0NpeJspmzGf5N-nxAiHNf6V-smbTdhOAlUoEQz"/>
+</div>
+</div>
+</header>
+<div class="flex flex-1 pt-16">
+<!-- SideNavBar (Shared Component) - Hidden on Mobile -->
+<aside class="hidden md:flex fixed left-0 top-16 w-64 flex-col p-4 gap-2 border-r border-slate-100 dark:border-slate-800 bg-[#F8F9FF] dark:bg-slate-950 rounded-r-xl my-4 ml-4 h-[calc(100vh-96px)] shadow-[0_4px_12px_rgba(0,0,0,0.04)] z-40">
+<div class="flex items-center gap-3 px-3 py-4 mb-2">
+<div class="w-10 h-10 rounded-lg bg-[#1A237E] flex items-center justify-center text-white font-bold">
+                    E
+                </div>
+<div>
+<h2 class="text-lg font-black text-[#1A237E] dark:text-white leading-tight">Enterprise HR</h2>
+<p class="font-['Public_Sans'] text-[12px] text-slate-500 tracking-tight">Amman Office</p>
+</div>
+</div>
+<nav class="flex-1 flex flex-col gap-1 overflow-y-auto">
+<a class="flex items-center gap-3 px-3 py-2.5 bg-white dark:bg-slate-800 text-[#1A237E] dark:text-white shadow-sm font-semibold rounded-lg transition-all scale-100 font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined fill">dashboard</span>
+                    Dashboard
+                </a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-slate-600 dark:text-slate-400 hover:text-[#1A237E] hover:bg-indigo-50/50 dark:hover:bg-slate-800/50 transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">groups</span>
+                    Employees
+                </a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-slate-600 dark:text-slate-400 hover:text-[#1A237E] hover:bg-indigo-50/50 dark:hover:bg-slate-800/50 transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">payments</span>
+                    Payroll
+                </a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-slate-600 dark:text-slate-400 hover:text-[#1A237E] hover:bg-indigo-50/50 dark:hover:bg-slate-800/50 transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">event_available</span>
+                    Leaves
+                </a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-slate-600 dark:text-slate-400 hover:text-[#1A237E] hover:bg-indigo-50/50 dark:hover:bg-slate-800/50 transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">schedule</span>
+                    Attendance
+                </a>
+<a class="flex items-center gap-3 px-3 py-2.5 text-slate-600 dark:text-slate-400 hover:text-[#1A237E] hover:bg-indigo-50/50 dark:hover:bg-slate-800/50 transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">analytics</span>
+                    Reports
+                </a>
+</nav>
+<div class="mt-auto flex flex-col gap-1 pt-4 border-t border-slate-200 dark:border-slate-800">
+<button class="w-full mb-4 py-2 px-4 bg-indigo-50 text-[#1A237E] rounded-lg font-['Public_Sans'] text-[14px] font-semibold hover:bg-indigo-100 transition-colors">
+                    Quick Support
+                </button>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-600 dark:text-slate-400 hover:text-[#1A237E] transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">help</span>
+                    Help Center
+                </a>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-600 dark:text-slate-400 hover:text-error transition-all rounded-lg font-['Public_Sans'] text-[14px] tracking-tight" href="#">
+<span class="material-symbols-outlined">logout</span>
+                    Logout
+                </a>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="flex-1 w-full md:pl-[288px] p-margin-mobile md:p-margin-desktop overflow-y-auto">
+<div class="flex flex-col gap-stack-lg max-w-container-max mx-auto">
+<!-- Header Section -->
+<div class="flex justify-between items-end">
+<div>
+<h1 class="font-h1 text-h1 text-on-surface mb-1">Overview</h1>
+<p class="font-body-md text-body-md text-on-surface-variant flex items-center gap-2">
+<span>Today, Oct 24</span>
+<span class="w-1 h-1 rounded-full bg-outline-variant"></span>
+<span class="text-xs px-2 py-0.5 rounded-full bg-surface-container-high border border-outline-variant" dir="rtl">نظرة عامة</span>
+</p>
+</div>
+<div class="hidden sm:flex gap-2">
+<button class="flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-container-highest text-on-surface font-label-md text-label-md hover:bg-surface-variant transition-colors">
+<span class="material-symbols-outlined text-[18px]">download</span>
+                            Export
+                        </button>
+</div>
+</div>
+<!-- Bento Grid Metrics -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter">
+<!-- Total Employees Card -->
+<div class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-surface-variant flex flex-col justify-between min-h-[140px] hover:shadow-md transition-shadow relative overflow-hidden group">
+<div class="absolute -right-4 -top-4 w-24 h-24 bg-surface-container-high rounded-full opacity-50 group-hover:scale-110 transition-transform"></div>
+<div class="flex justify-between items-start z-10">
+<span class="font-label-md text-label-md text-on-surface-variant">Total Employees</span>
+<span class="material-symbols-outlined text-outline">groups</span>
+</div>
+<div class="z-10 mt-4 flex items-baseline gap-3">
+<span class="font-display text-display text-primary">482</span>
+<span class="flex items-center text-sm font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md">
+<span class="material-symbols-outlined text-[14px]">arrow_upward</span> 12
+                            </span>
+</div>
+</div>
+<!-- Attendance Rate Card (Glassmorphism hint) -->
+<div class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-surface-variant flex flex-col justify-between min-h-[140px] hover:shadow-md transition-shadow">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-surface-variant">Attendance Rate</span>
+<span class="material-symbols-outlined text-secondary">how_to_reg</span>
+</div>
+<div class="mt-4">
+<span class="font-display text-display text-on-surface">96.4%</span>
+<div class="w-full bg-surface-container-high rounded-full h-1.5 mt-2">
+<div class="bg-secondary h-1.5 rounded-full" style="width: 96.4%"></div>
+</div>
+</div>
+</div>
+<!-- Pending Leaves Card (Highlighted Action) -->
+<div class="bg-error-container rounded-xl p-6 shadow-sm flex flex-col justify-between min-h-[140px] hover:shadow-md transition-shadow">
+<div class="flex justify-between items-start">
+<span class="font-label-md text-label-md text-on-error-container">Pending Leaves</span>
+<span class="material-symbols-outlined text-on-error-container">event_busy</span>
+</div>
+<div class="mt-4 flex items-end justify-between">
+<span class="font-display text-display text-on-error-container">24</span>
+<button class="text-sm font-medium text-on-error-container underline decoration-on-error-container/30 hover:decoration-on-error-container underline-offset-4 pb-1">
+                                Review all
+                            </button>
+</div>
+</div>
+<!-- Monthly Payroll Card (Primary Brand Container) -->
+<div class="bg-primary-container rounded-xl p-6 shadow-sm flex flex-col justify-between min-h-[140px] hover:shadow-md transition-shadow relative overflow-hidden">
+<!-- Abstract background shape -->
+<div class="absolute right-0 bottom-0 w-32 h-32 bg-white/10 rounded-tl-full pointer-events-none"></div>
+<div class="flex justify-between items-start z-10">
+<span class="font-label-md text-label-md text-on-primary-container">Est. Monthly Payroll</span>
+<span class="material-symbols-outlined text-on-primary-container opacity-80">account_balance_wallet</span>
+</div>
+<div class="mt-4 z-10 flex flex-col">
+<span class="font-h1 text-h1 text-white tracking-tight">342.5K</span>
+<span class="font-body-sm text-body-sm text-on-primary-container opacity-80 uppercase tracking-widest">JOD</span>
+</div>
+</div>
+</div>
+<!-- Secondary Layout Area: Activity & Context -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-gutter mt-stack-md">
+<!-- Recent Activity (Spans 2 columns) -->
+<div class="lg:col-span-2 bg-surface-container-lowest border border-surface-variant rounded-xl p-6 shadow-sm">
+<div class="flex justify-between items-center mb-6">
+<h3 class="font-h3 text-h3 text-on-surface">Recent Activity</h3>
+<button class="p-1 rounded-full hover:bg-surface-container-highest transition-colors">
+<span class="material-symbols-outlined text-on-surface-variant">more_horiz</span>
+</button>
+</div>
+<div class="flex flex-col gap-4">
+<!-- Activity Item 1 -->
+<div class="flex items-start gap-4 p-3 rounded-lg hover:bg-surface-container-lowest transition-colors group cursor-pointer border border-transparent hover:border-surface-variant">
+<div class="w-10 h-10 rounded-full bg-secondary-container flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-secondary-container text-[20px]">assignment_turned_in</span>
+</div>
+<div class="flex-1">
+<p class="font-body-md text-body-md text-on-surface"><span class="font-semibold">Fatima Al-Zahra</span> approved a leave request for <span class="font-semibold">Ahmad Yassin</span>.</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">2 hours ago • Engineering Dept.</p>
+</div>
+</div>
+<!-- Activity Item 2 -->
+<div class="flex items-start gap-4 p-3 rounded-lg hover:bg-surface-container-lowest transition-colors group cursor-pointer border border-transparent hover:border-surface-variant">
+<div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-surface text-[20px]">person_add</span>
+</div>
+<div class="flex-1">
+<p class="font-body-md text-body-md text-on-surface">New employee onboarding completed for <span class="font-semibold">Sara Nabil</span>.</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Yesterday • Marketing Dept.</p>
+</div>
+</div>
+<!-- Activity Item 3 -->
+<div class="flex items-start gap-4 p-3 rounded-lg hover:bg-surface-container-lowest transition-colors group cursor-pointer border border-transparent hover:border-surface-variant">
+<div class="w-10 h-10 rounded-full bg-primary-fixed flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-primary-fixed text-[20px]">payments</span>
+</div>
+<div class="flex-1">
+<p class="font-body-md text-body-md text-on-surface">Payroll batch <span class="font-semibold">PR-2023-10</span> is ready for final review.</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Yesterday • Finance</p>
+</div>
+</div>
+</div>
+</div>
+<!-- Upcoming Context & Holidays -->
+<div class="flex flex-col gap-gutter">
+<!-- Upcoming Holiday Card -->
+<div class="bg-surface-container-lowest border border-surface-variant rounded-xl overflow-hidden shadow-sm flex flex-col h-full">
+<!-- Image Header -->
+<div class="h-32 w-full bg-slate-200 relative overflow-hidden">
+<div class="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent z-10"></div>
+<img alt="Islamic architecture silhouette against sunset" class="w-full h-full object-cover" data-alt="Silhouette of traditional Islamic architecture domes and minarets against a warm golden hour sunset sky" src="https://lh3.googleusercontent.com/aida-public/AB6AXuABYFZq1nRkiV8QBcQNMQ8RZ2zOkvJt-OlKLBDL2hVjq4M_laJsYfAl0HKmfId8JCyCncS7pQlZVBHpaJfsudxWjGuoZlulfGJMAqplcr731Tx8dZ6Af1WJMNMzqAN41MT59uDej-4CN1l3R19vXAWyMEXdcE6pITtjHjVdRGM5eakX-gfTEdOlaIDWF3b19aUzCZj3wSR7hwcMyAFB5PVaC4DoeFd4_6220RPReiHCL-8XeuncyUZjJJ9EtjJ817IXZJ0z1nTQPy_q"/>
+<div class="absolute bottom-4 left-4 z-20 flex items-center gap-2">
+<span class="px-2 py-1 bg-white/20 backdrop-blur-md rounded text-white font-label-sm text-label-sm">Upcoming Holiday</span>
+</div>
+</div>
+<div class="p-5 flex flex-col flex-1 justify-between">
+<div>
+<h3 class="font-h3 text-h3 text-on-surface mb-1">Prophet's Birthday</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px]">calendar_month</span>
+                                        September 27, 2023 (Estimated)
+                                    </p>
+</div>
+<div class="mt-4 pt-4 border-t border-surface-variant flex justify-between items-center">
+<span class="font-body-sm text-body-sm text-on-surface-variant">System Status: <span class="text-primary font-medium">Off-day set</span></span>
+<button class="text-primary hover:text-primary-container transition-colors text-sm font-medium">Edit</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

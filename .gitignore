@@ -1,0 +1,44 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.log
+
+# Node
+node_modules/
+dist/
+.vite/
+*.local
+
+# Env
+.env
+.env.local
+.env.*.local
+appsettings.*.json
+!appsettings.json
+!appsettings.Development.json
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Flutter
+pulse_hr_mobile/build/
+pulse_hr_mobile/.dart_tool/
+pulse_hr_mobile/.flutter-plugins
+pulse_hr_mobile/.flutter-plugins-dependencies
+pulse_hr_mobile/.packages
+pulse_hr_mobile/ios/Pods/
+pulse_hr_mobile/android/.gradle/
+
+# Archives
+*.zip
+
+# Misc
+api.log

@@ -1,0 +1,16 @@
+export const ROUTES = {
+  LOGIN: '/login',
+  DASHBOARD: '/',
+  EMPLOYEES: '/employees',
+  EMPLOYEE_NEW: '/employees/new',
+  EMPLOYEE_PROFILE: '/employees/:id',
+  EMPLOYEE_EDIT: '/employees/:id/edit',
+  PAYROLL: '/payroll',
+  LEAVES: '/leaves',
+  ATTENDANCE: '/attendance',
+  SSC: '/ssc',
+  TAX_SETTINGS: '/tax-settings',
+  REPORTS: '/reports',
+  DEPARTMENTS: '/departments',
+  SETTINGS: '/settings',
+} as const

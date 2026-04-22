@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter</value></resheader>
+
+  <!-- Auth -->
+  <data name="InvalidCredentials"><value>اسم المستخدم أو كلمة المرور غير صحيحة.</value></data>
+  <data name="InvalidRefreshToken"><value>رمز التحديث غير صالح أو منتهي الصلاحية.</value></data>
+
+  <!-- Employees -->
+  <data name="NationalIdExists"><value>يوجد موظف بهذا الرقم الوطني بالفعل.</value></data>
+  <data name="EmployeeNotFound"><value>الموظف غير موجود.</value></data>
+  <data name="InsufficientLeaveBalance"><value>رصيد الإجازة غير كافٍ.</value></data>
+  <data name="LeaveRequestNotPending"><value>طلب الإجازة هذا ليس في حالة الانتظار.</value></data>
+  <data name="LeaveRequestNotFound"><value>طلب الإجازة غير موجود.</value></data>
+
+  <!-- Attendance -->
+  <data name="AlreadyCheckedIn"><value>لقد سجّلت حضورك بالفعل اليوم.</value></data>
+  <data name="NoCheckInFound"><value>لا يوجد سجل حضور لهذا اليوم.</value></data>
+  <data name="AlreadyCheckedOut"><value>لقد سجّلت انصرافك بالفعل اليوم.</value></data>
+
+  <!-- Payroll -->
+  <data name="PayrollRunExists"><value>يوجد مسير رواتب لهذا الشهر والسنة بالفعل.</value></data>
+  <data name="PayrollRunNotFound"><value>لم يتم العثور على مسير الرواتب لهذه الفترة.</value></data>
+  <data name="PayrollRunInvalidStatus"><value>لا يمكن اعتماد مسير الرواتب في حالته الحالية.</value></data>
+
+  <!-- SSC -->
+  <data name="SscSettingsNotFound"><value>إعدادات الضمان الاجتماعي غير موجودة.</value></data>
+
+  <!-- Tax -->
+  <data name="TaxExemptionNotFound"><value>إعفاء ضريبي غير موجود.</value></data>
+
+  <!-- General -->
+  <data name="UnexpectedError"><value>حدث خطأ غير متوقع. يرجى المحاولة مجدداً.</value></data>
+  <data name="Forbidden"><value>ليس لديك صلاحية لتنفيذ هذا الإجراء.</value></data>
+</root>

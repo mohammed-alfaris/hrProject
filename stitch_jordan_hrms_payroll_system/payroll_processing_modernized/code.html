@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+
+<html dir="ltr" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Payroll Processing - JordanHR</title>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "primary-container": "#1a237e",
+                        "tertiary": "#181b23",
+                        "tertiary-fixed-dim": "#c4c6d2",
+                        "on-surface-variant": "#454652",
+                        "on-secondary-container": "#182a8e",
+                        "inverse-surface": "#303030",
+                        "on-tertiary": "#ffffff",
+                        "surface-container-low": "#f5f3f3",
+                        "inverse-primary": "#bdc2ff",
+                        "surface-container": "#f0eded",
+                        "inverse-on-surface": "#f2f0f0",
+                        "on-tertiary-container": "#9597a2",
+                        "on-primary": "#ffffff",
+                        "secondary-fixed": "#dee0ff",
+                        "surface-tint": "#4c56af",
+                        "on-error": "#ffffff",
+                        "surface-bright": "#fbf9f8",
+                        "primary-fixed-dim": "#bdc2ff",
+                        "surface-container-high": "#eae8e7",
+                        "tertiary-container": "#2c3039",
+                        "on-background": "#1b1c1c",
+                        "primary-fixed": "#e0e0ff",
+                        "primary": "#000666",
+                        "outline-variant": "#c6c5d4",
+                        "on-primary-container": "#8690ee",
+                        "error-container": "#ffdad6",
+                        "tertiary-fixed": "#e0e2ee",
+                        "on-secondary-fixed": "#000e5e",
+                        "surface-variant": "#e4e2e1",
+                        "surface-container-lowest": "#ffffff",
+                        "on-surface": "#1b1c1c",
+                        "on-primary-fixed-variant": "#343d96",
+                        "on-secondary-fixed-variant": "#2c3c9e",
+                        "secondary": "#4555b7",
+                        "on-secondary": "#ffffff",
+                        "on-error-container": "#93000a",
+                        "error": "#ba1a1a",
+                        "surface-dim": "#dcd9d9",
+                        "background": "#fbf9f8",
+                        "surface": "#fbf9f8",
+                        "surface-container-highest": "#e4e2e1",
+                        "outline": "#767683",
+                        "on-tertiary-fixed": "#181b24",
+                        "secondary-fixed-dim": "#bbc3ff",
+                        "on-primary-fixed": "#000767",
+                        "secondary-container": "#8999ff",
+                        "on-tertiary-fixed-variant": "#434750"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "stack-md": "16px",
+                        "gutter": "24px",
+                        "container-max": "1440px",
+                        "margin-desktop": "32px",
+                        "stack-lg": "24px",
+                        "margin-mobile": "16px",
+                        "unit": "8px",
+                        "stack-sm": "8px"
+                    },
+                    "fontFamily": {
+                        "body-md": ["Public Sans"],
+                        "body-lg": ["Public Sans"],
+                        "h3": ["Public Sans"],
+                        "body-sm": ["Public Sans"],
+                        "h1": ["Public Sans"],
+                        "label-md": ["Public Sans"],
+                        "display": ["Public Sans"],
+                        "h2": ["Public Sans"],
+                        "label-sm": ["Public Sans"]
+                    },
+                    "fontSize": {
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+                        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+                        "h3": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "body-sm": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "h1": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+                        "label-md": ["14px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+                        "display": ["44px", { "lineHeight": "52px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "h2": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "label-sm": ["12px", { "lineHeight": "14px", "fontWeight": "500" }]
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-background text-on-background min-h-screen flex antialiased">
+<!-- SideNavBar Component -->
+<nav class="hidden md:flex h-screen w-72 rounded-r-2xl border-r border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none bg-slate-50 dark:bg-slate-950 flex-col py-8 px-4 gap-2 font-['Public_Sans'] text-sm tracking-wide z-50">
+<div class="mb-8 px-4 flex items-center gap-3">
+<div class="w-10 h-10 rounded-lg bg-primary-container text-on-primary flex items-center justify-center font-bold text-xl">
+                J
+            </div>
+<div>
+<h2 class="text-lg font-bold text-indigo-900 dark:text-indigo-200">Enterprise Admin</h2>
+<p class="text-slate-500 text-xs">HR Portal</p>
+</div>
+</div>
+<button class="w-full bg-primary-container text-on-primary py-3 rounded-lg font-semibold hover:bg-primary transition-colors flex items-center justify-center gap-2 mb-6">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">add</span>
+            New Request
+        </button>
+<div class="flex flex-col gap-1 flex-1">
+<a class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:translate-x-1 transition-all duration-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">dashboard</span>
+<span>Dashboard</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:translate-x-1 transition-all duration-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">badge</span>
+<span>Employees</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 rounded-lg bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 border-r-4 border-indigo-700 font-semibold focus:ring-2 focus:ring-indigo-500 focus:outline-none" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">payments</span>
+<span>Payroll</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:translate-x-1 transition-all duration-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">event_busy</span>
+<span>Leaves</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:translate-x-1 transition-all duration-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">pending_actions</span>
+<span>Attendance</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-500 dark:text-slate-400 hover:text-indigo-600 hover:translate-x-1 transition-all duration-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">analytics</span>
+<span>Reports</span>
+</a>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="flex-1 flex flex-col min-w-0 bg-surface">
+<!-- TopAppBar Component -->
+<header class="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md font-['Public_Sans'] text-sm font-medium docked full-width top-0 border-b border-slate-200 dark:border-slate-800 shadow-sm flex justify-between items-center px-6 py-3 w-full sticky top-0 z-40">
+<div class="flex items-center gap-4">
+<h1 class="text-xl font-black text-indigo-900 dark:text-indigo-200 tracking-tight block md:hidden">JordanHR</h1>
+<div class="relative hidden sm:block w-64">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">search</span>
+<input class="w-full bg-slate-100 border-none rounded-full py-2 pl-10 pr-4 text-sm focus:ring-2 focus:ring-primary-container" placeholder="Search employees, payroll..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<button class="p-2 text-slate-600 hover:bg-slate-50 rounded-full transition-colors active:scale-[0.98]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">notifications</span>
+</button>
+<button class="p-2 text-slate-600 hover:bg-slate-50 rounded-full transition-colors active:scale-[0.98]">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 0;">settings</span>
+</button>
+<button class="bg-primary-container text-on-primary px-4 py-2 rounded-lg font-semibold hover:bg-primary transition-colors shadow-sm active:scale-[0.98]">
+                    Process Payroll
+                </button>
+<img alt="User profile" class="w-8 h-8 rounded-full ml-2 border-2 border-white shadow-sm" data-alt="Professional corporate headshot of a Middle Eastern man in business attire, clean white background, soft studio lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCG8C3iLskvSzfOOtPV9wsO1dqtG4-i8zY9Yv8DtYLUkmodbSZ42EwCyJRDCK8VhdFZmHrPrVZ-KdRbnwzsojAmohG1kwLf7cVmyQ9NbrIzW-v4ZifyTY649c65f7yJSpoI_kn7iSCes9vW_6rcC7HzeryB8uRwYPQ1N88nhdQoq8QO3XVlN-fmjm94OWckbdGBUmxVP7mEy-0pB-hab6rQbKn5OB5S4d214mFNphJaonYeqonhFXcAYjOhSKAgifiwzdMvPLVdm5pm"/>
+</div>
+</header>
+<!-- Canvas -->
+<main class="flex-1 overflow-y-auto p-4 md:p-8">
+<div class="max-w-[1440px] mx-auto space-y-8">
+<!-- Page Header -->
+<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+<div>
+<h2 class="font-h1 text-h1 text-on-surface">Payroll Processing</h2>
+<p class="font-body-md text-body-md text-on-surface-variant mt-1">Review and execute payroll for October 2023</p>
+</div>
+<div class="flex gap-3">
+<button class="flex items-center gap-2 px-4 py-2 rounded-lg border border-outline-variant text-on-surface font-label-md text-label-md hover:bg-surface-variant transition-colors shadow-sm bg-surface-container-lowest">
+<span class="material-symbols-outlined text-[20px]">download</span>
+                            Export Bank File
+                        </button>
+<button class="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-container text-on-primary font-label-md text-label-md hover:bg-primary transition-colors shadow-md">
+<span class="material-symbols-outlined text-[20px]">play_arrow</span>
+                            Run Payroll
+                        </button>
+</div>
+</div>
+<!-- High-level Summaries (Bento Grid Style) -->
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+<!-- Total Gross -->
+<div class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/30 flex flex-col justify-between">
+<div class="flex items-center justify-between mb-4">
+<span class="font-label-md text-label-md text-on-surface-variant">Total Gross Salary</span>
+<div class="w-8 h-8 rounded-full bg-secondary-fixed flex items-center justify-center">
+<span class="material-symbols-outlined text-on-secondary-fixed text-[20px]">account_balance_wallet</span>
+</div>
+</div>
+<div>
+<div class="font-h2 text-h2 text-on-surface">JOD 124,500.00</div>
+<div class="font-label-sm text-label-sm text-secondary mt-1 flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">trending_up</span>
+                                +2.4% from last month
+                            </div>
+</div>
+</div>
+<!-- Total SSC -->
+<div class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/30 flex flex-col justify-between">
+<div class="flex items-center justify-between mb-4">
+<span class="font-label-md text-label-md text-on-surface-variant">Total SSC (7.5%)</span>
+<div class="w-8 h-8 rounded-full bg-error-container/50 flex items-center justify-center">
+<span class="material-symbols-outlined text-error text-[20px]">shield</span>
+</div>
+</div>
+<div>
+<div class="font-h2 text-h2 text-on-surface">JOD 9,337.50</div>
+<div class="font-label-sm text-label-sm text-on-surface-variant mt-1">Employee Share</div>
+</div>
+</div>
+<!-- Total Tax -->
+<div class="bg-surface-container-lowest rounded-xl p-6 shadow-sm border border-outline-variant/30 flex flex-col justify-between">
+<div class="flex items-center justify-between mb-4">
+<span class="font-label-md text-label-md text-on-surface-variant">Total Income Tax</span>
+<div class="w-8 h-8 rounded-full bg-tertiary-fixed flex items-center justify-center">
+<span class="material-symbols-outlined text-on-tertiary-fixed text-[20px]">receipt_long</span>
+</div>
+</div>
+<div>
+<div class="font-h2 text-h2 text-on-surface">JOD 14,205.25</div>
+<div class="font-label-sm text-label-sm text-on-surface-variant mt-1">Based on updated brackets</div>
+</div>
+</div>
+<!-- Net Payable -->
+<div class="bg-primary-container rounded-xl p-6 shadow-md flex flex-col justify-between relative overflow-hidden">
+<!-- Decorative gradient blob -->
+<div class="absolute -top-12 -right-12 w-32 h-32 bg-primary rounded-full blur-2xl opacity-50"></div>
+<div class="flex items-center justify-between mb-4 relative z-10">
+<span class="font-label-md text-label-md text-on-primary-container">Total Net Payable</span>
+<div class="w-8 h-8 rounded-full bg-primary/30 flex items-center justify-center">
+<span class="material-symbols-outlined text-on-primary text-[20px]">price_check</span>
+</div>
+</div>
+<div class="relative z-10">
+<div class="font-h2 text-h2 text-on-primary">JOD 100,957.25</div>
+<div class="font-label-sm text-label-sm text-on-primary-container mt-1">Ready for transfer</div>
+</div>
+</div>
+</div>
+<!-- Employee Breakdown Table -->
+<div class="bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden">
+<div class="p-6 border-b border-outline-variant/30 flex justify-between items-center bg-surface-bright">
+<h3 class="font-h3 text-h3 text-on-surface">Employee Breakdown</h3>
+<div class="flex items-center gap-2">
+<div class="relative">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">search</span>
+<input class="w-48 sm:w-64 bg-surface rounded-lg py-2 pl-9 pr-3 text-sm border-outline-variant/50 focus:border-primary-container focus:ring-1 focus:ring-primary-container font-body-sm text-body-sm" placeholder="Search employee..." type="text"/>
+</div>
+<button class="p-2 text-on-surface-variant hover:bg-surface-variant rounded-lg transition-colors border border-outline-variant/50">
+<span class="material-symbols-outlined text-[20px]">filter_list</span>
+</button>
+</div>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+<th class="px-6 py-4 font-semibold">Employee</th>
+<th class="px-6 py-4 font-semibold text-right">Basic Salary</th>
+<th class="px-6 py-4 font-semibold text-right">Allowances</th>
+<th class="px-6 py-4 font-semibold text-right">Gross to SSC</th>
+<th class="px-6 py-4 font-semibold text-right">SSC (7.5%)</th>
+<th class="px-6 py-4 font-semibold text-right">Income Tax</th>
+<th class="px-6 py-4 font-semibold text-right text-primary-container">Net Salary</th>
+<th class="px-6 py-4 font-semibold text-center">Status</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/20 font-body-sm text-body-sm text-on-surface">
+<tr class="hover:bg-surface-variant/30 transition-colors">
+<td class="px-6 py-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center font-bold text-xs">AM</div>
+<div>
+<div class="font-medium text-on-surface">Ahmad Mahmoud</div>
+<div class="text-xs text-on-surface-variant">ENG-001</div>
+</div>
+</div>
+</td>
+<td class="px-6 py-4 text-right">1,500.00</td>
+<td class="px-6 py-4 text-right">300.00</td>
+<td class="px-6 py-4 text-right">1,800.00</td>
+<td class="px-6 py-4 text-right text-error">-135.00</td>
+<td class="px-6 py-4 text-right text-error">-120.50</td>
+<td class="px-6 py-4 text-right font-semibold text-primary-container">1,544.50</td>
+<td class="px-6 py-4 text-center">
+<span class="inline-flex items-center px-2 py-1 rounded-full text-[10px] font-semibold bg-surface-container-highest text-on-surface-variant">Pending</span>
+</td>
+</tr>
+<tr class="hover:bg-surface-variant/30 transition-colors">
+<td class="px-6 py-4">
+<div class="flex items-center gap-3">
+<img alt="Sara Khaled" class="w-8 h-8 rounded-full" data-alt="Professional corporate headshot of a Middle Eastern woman wearing a hijab, bright office background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDndZU4kh-mIAYyGe-W3krRM77YnVoEGF1iUdIvTIBk7B8WMfX1EDS-PG6qkT7uBebuiHJywJRhaSi53gYaRmoHqUI4k_3UoaCXxK4715vcDv8uxX9VIfiHk4LAwPURznZTzVJIg41D0s8K_UCRBWSIVb9tyTsSqmU_pZB2MIJ7mj74yuUXY1_FPjtVCvvBlDSU0WX9u1ImB5muP4vbRmsK01bqvGF0-bYAfPSYfrnukJIYmG01L_s5MVyYT7yHVFQa66XpMK0zhiss"/>
+<div>
+<div class="font-medium text-on-surface">Sara Khaled</div>
+<div class="text-xs text-on-surface-variant">MKT-042</div>
+</div>
+</div>
+</td>
+<td class="px-6 py-4 text-right">1,200.00</td>
+<td class="px-6 py-4 text-right">150.00</td>
+<td class="px-6 py-4 text-right">1,350.00</td>
+<td class="px-6 py-4 text-right text-error">-101.25</td>
+<td class="px-6 py-4 text-right text-error">-45.00</td>
+<td class="px-6 py-4 text-right font-semibold text-primary-container">1,203.75</td>
+<td class="px-6 py-4 text-center">
+<span class="inline-flex items-center px-2 py-1 rounded-full text-[10px] font-semibold bg-surface-container-highest text-on-surface-variant">Pending</span>
+</td>
+</tr>
+<tr class="hover:bg-surface-variant/30 transition-colors">
+<td class="px-6 py-4">
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-full bg-tertiary-container text-on-tertiary-container flex items-center justify-center font-bold text-xs">OM</div>
+<div>
+<div class="font-medium text-on-surface">Omar Majali</div>
+<div class="text-xs text-on-surface-variant">FIN-012</div>
+</div>
+</div>
+</td>
+<td class="px-6 py-4 text-right">2,200.00</td>
+<td class="px-6 py-4 text-right">400.00</td>
+<td class="px-6 py-4 text-right">2,600.00</td>
+<td class="px-6 py-4 text-right text-error">-195.00</td>
+<td class="px-6 py-4 text-right text-error">-310.25</td>
+<td class="px-6 py-4 text-right font-semibold text-primary-container">2,094.75</td>
+<td class="px-6 py-4 text-center">
+<span class="inline-flex items-center px-2 py-1 rounded-full text-[10px] font-semibold bg-surface-container-highest text-on-surface-variant">Pending</span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="p-4 border-t border-outline-variant/30 bg-surface-bright flex items-center justify-between">
+<span class="font-body-sm text-body-sm text-on-surface-variant">Showing 1 to 3 of 142 entries</span>
+<div class="flex gap-1">
+<button class="p-1 rounded text-outline hover:bg-surface-variant disabled:opacity-50"><span class="material-symbols-outlined text-[20px]">chevron_left</span></button>
+<button class="px-3 py-1 rounded bg-primary-container text-on-primary font-label-sm text-label-sm">1</button>
+<button class="px-3 py-1 rounded text-on-surface hover:bg-surface-variant font-label-sm text-label-sm">2</button>
+<button class="px-3 py-1 rounded text-on-surface hover:bg-surface-variant font-label-sm text-label-sm">3</button>
+<span class="px-2 py-1 text-on-surface-variant">...</span>
+<button class="p-1 rounded text-outline hover:bg-surface-variant"><span class="material-symbols-outlined text-[20px]">chevron_right</span></button>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>
