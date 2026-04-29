@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using PulseHr.Api.Localization;
+using PulseHr.Api.Middleware;
 using PulseHr.Api.Resources;
 using PulseHr.Domain.Entities;
 using PulseHr.Domain.Enums;
@@ -33,7 +34,7 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             query = query.Where(e =>
                 e.FirstNameEn.Contains(q) || e.LastNameEn.Contains(q) ||
                 e.FirstNameAr.Contains(q) || e.LastNameAr.Contains(q) ||
-                e.NationalId.Contains(q) || e.EmployeeCode.Contains(q));
+                (e.NationalId != null && e.NationalId.Contains(q)) || e.EmployeeCode.Contains(q));
 
         if (departmentId.HasValue)
             query = query.Where(e => e.DepartmentId == departmentId);
@@ -75,6 +76,35 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         return Ok(new { total, page, pageSize, items });
     }
 
+    /// <summary>
+    /// Self-service: full profile of the current user (mobile app).
+    /// </summary>
+    [HttpGet("me")]
+    public async Task<IActionResult> GetMe()
+    {
+        var employeeId = await User.GetEmployeeIdAsync(db);
+        if (employeeId == null) return Forbid();
+        return await Get(employeeId.Value);
+    }
+
+    /// <summary>Self-service: own payslip history.</summary>
+    [HttpGet("me/payslip-history")]
+    public async Task<IActionResult> GetMyPayslipHistory()
+    {
+        var employeeId = await User.GetEmployeeIdAsync(db);
+        if (employeeId == null) return Forbid();
+        return await PayslipHistory(employeeId.Value);
+    }
+
+    /// <summary>Self-service: own bonus / deduction list (read-only for employee).</summary>
+    [HttpGet("me/adjustments")]
+    public async Task<IActionResult> GetMyAdjustments()
+    {
+        var employeeId = await User.GetEmployeeIdAsync(db);
+        if (employeeId == null) return Forbid();
+        return await GetAdjustments(employeeId.Value);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id)
     {
@@ -82,6 +112,7 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             .Include(e => e.Department)
             .Include(e => e.JobTitle)
             .Include(e => e.Branch)
+            .Include(e => e.Manager)
             .Include(e => e.Contracts)
             .Include(e => e.SalaryStructures).ThenInclude(s => s.Allowances)
             .FirstOrDefaultAsync(e => e.Id == id);
@@ -99,6 +130,12 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             employee.Gender, employee.MaritalStatus, employee.Phone, employee.Email,
             employee.PhotoUrl, employee.HireDate, employee.TerminationDate,
             employee.Status, employee.IsSscExempt,
+            employee.IsSpouseWorking,
+            employee.AddressLine, employee.City,
+            employee.EmergencyContactName, employee.EmergencyContactPhone,
+            employee.BankName, employee.BankIban,
+            employee.NationalIdExpiry, employee.PassportNumber, employee.PassportExpiry,
+            employee.ManagerId,
             Department = employee.Department == null ? null : new
             {
                 employee.Department.Id,
@@ -114,6 +151,13 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
                 employee.Branch.Id,
                 name = LanguageExtensions.Localized(employee.Branch.NameAr, employee.Branch.NameEn)
             },
+            Manager = employee.Manager == null ? null : new
+            {
+                employee.Manager.Id,
+                displayName = LanguageExtensions.Localized(
+                    $"{employee.Manager.FirstNameAr} {employee.Manager.LastNameAr}",
+                    $"{employee.Manager.FirstNameEn} {employee.Manager.LastNameEn}")
+            },
             Contracts = employee.Contracts,
             SalaryStructures = employee.SalaryStructures
         });
@@ -123,7 +167,8 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
     [Authorize(Roles = "SuperAdmin,HRAdmin")]
     public async Task<IActionResult> Create([FromBody] CreateEmployeeRequest req)
     {
-        if (await db.Employees.AnyAsync(e => e.NationalId == req.NationalId))
+        if (!string.IsNullOrWhiteSpace(req.NationalId)
+            && await db.Employees.AnyAsync(e => e.NationalId == req.NationalId))
             return Conflict(new { error = loc["NationalIdExists"].Value });
 
         var employee = new Employee
@@ -139,11 +184,22 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             BirthDate = req.BirthDate,
             Gender = req.Gender,
             MaritalStatus = req.MaritalStatus,
+            IsSpouseWorking = req.IsSpouseWorking,
+            AddressLine = req.AddressLine,
+            City = req.City,
+            EmergencyContactName = req.EmergencyContactName,
+            EmergencyContactPhone = req.EmergencyContactPhone,
+            BankName = req.BankName,
+            BankIban = req.BankIban,
+            NationalIdExpiry = req.NationalIdExpiry,
+            PassportNumber = req.PassportNumber,
+            PassportExpiry = req.PassportExpiry,
             Phone = req.Phone,
             Email = req.Email,
             DepartmentId = req.DepartmentId,
             JobTitleId = req.JobTitleId,
             BranchId = req.BranchId,
+            ManagerId = req.ManagerId,
             HireDate = req.HireDate,
             IsSscExempt = req.IsSscExempt,
             Status = EmployeeStatus.Active
@@ -151,6 +207,27 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
 
         db.Employees.Add(employee);
         await db.SaveChangesAsync();
+
+        // Auto-instantiate active onboarding templates for the new hire
+        var templates = await db.OnboardingItemTemplates
+            .Where(t => t.IsActive)
+            .OrderBy(t => t.SortOrder)
+            .ToListAsync();
+        foreach (var tpl in templates)
+        {
+            db.EmployeeOnboardingItems.Add(new EmployeeOnboardingItem
+            {
+                EmployeeId = employee.Id,
+                TemplateId = tpl.Id,
+                TitleAr = tpl.TitleAr,
+                TitleEn = tpl.TitleEn,
+                DueOn = tpl.DueWithinDays.HasValue
+                    ? employee.HireDate.AddDays(tpl.DueWithinDays.Value)
+                    : null,
+            });
+        }
+        if (templates.Any()) await db.SaveChangesAsync();
+
         return CreatedAtAction(nameof(Get), new { id = employee.Id }, new { employee.Id });
     }
 
@@ -165,11 +242,24 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         employee.LastNameAr = req.LastNameAr;
         employee.FirstNameEn = req.FirstNameEn;
         employee.LastNameEn = req.LastNameEn;
+        employee.MaritalStatus = req.MaritalStatus;
+        employee.IsSpouseWorking = req.IsSpouseWorking;
+        employee.AddressLine = req.AddressLine;
+        employee.City = req.City;
+        employee.EmergencyContactName = req.EmergencyContactName;
+        employee.EmergencyContactPhone = req.EmergencyContactPhone;
+        employee.BankName = req.BankName;
+        employee.BankIban = req.BankIban;
+        employee.NationalIdExpiry = req.NationalIdExpiry;
+        employee.PassportNumber = req.PassportNumber;
+        employee.PassportExpiry = req.PassportExpiry;
         employee.Phone = req.Phone;
         employee.Email = req.Email;
         employee.DepartmentId = req.DepartmentId;
         employee.JobTitleId = req.JobTitleId;
         employee.BranchId = req.BranchId;
+        // Self-loop guard — an employee can't manage themselves.
+        employee.ManagerId = req.ManagerId == id ? null : req.ManagerId;
         employee.Status = req.Status;
         employee.IsSscExempt = req.IsSscExempt;
         employee.UpdatedAt = DateTimeOffset.UtcNow;
@@ -344,8 +434,14 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             if (!brackets.Any())
                 brackets = allBrackets.Where(b => b.EffectiveYear == allBrackets.Max(x => x.EffectiveYear)).OrderBy(b => b.SortOrder).ToList();
 
-            var exemption    = allExemptions.FirstOrDefault(e => e.EffectiveYear == yr)?.IndividualAmount
-                             ?? allExemptions.OrderByDescending(e => e.EffectiveYear).First().IndividualAmount;
+            // Married + spouse not working → claim the family exemption (JOD 18,000).
+            // Single OR Married + spouse working → claim the individual exemption (JOD 9,000).
+            var exemptionRow = allExemptions.FirstOrDefault(e => e.EffectiveYear == yr)
+                             ?? allExemptions.OrderByDescending(e => e.EffectiveYear).First();
+            var useFamily = employee.MaritalStatus == MaritalStatus.Married && !employee.IsSpouseWorking;
+            decimal exemption = useFamily
+                ? (exemptionRow.FamilyAmount ?? exemptionRow.IndividualAmount * 2m)
+                : exemptionRow.IndividualAmount;
 
             var annualTaxable = Math.Max(0m, activeSalary.BasicSalary * 12 - exemption);
             decimal annualTax = 0m;
@@ -438,6 +534,21 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         };
 
         db.EmployeeAdjustments.Add(adjustment);
+
+        // If this is a daily-attendance deduction, also record an attendance credit so the
+        // monthly view can subtract those minutes from the cumulative total.
+        if (req.AttendanceDate is { } credDate && req.AttendanceMinutes is { } credMin && credMin > 0
+            && req.Type == AdjustmentType.Deduction)
+        {
+            db.AttendanceCredits.Add(new AttendanceCredit
+            {
+                EmployeeId = id,
+                Date = credDate,
+                Minutes = credMin,
+                Mode = "salary",
+            });
+        }
+
         await db.SaveChangesAsync();
 
         return Created($"/api/v1/employees/{id}/adjustments/{adjustment.Id}", new
@@ -475,6 +586,9 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             d.Id,
             name = LanguageExtensions.Localized(d.NameAr, d.NameEn),
             d.NameAr, d.NameEn,
+            d.WorkDays,
+            d.WorkStartTime,
+            d.WorkEndTime,
             JobTitles = d.JobTitles.Select(j => new
             {
                 j.Id,
@@ -501,16 +615,27 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
 // Request DTOs
 public record CreateEmployeeRequest(
     string EmployeeCode, string FirstNameAr, string LastNameAr,
-    string FirstNameEn, string LastNameEn, string NationalId,
+    string FirstNameEn, string LastNameEn, string? NationalId,
     string? SscNumber, DateOnly? BirthDate, Gender? Gender,
-    PulseHr.Domain.Enums.MaritalStatus? MaritalStatus, string? Phone, string? Email,
-    Guid? DepartmentId, Guid? JobTitleId, Guid? BranchId,
+    PulseHr.Domain.Enums.MaritalStatus? MaritalStatus, bool IsSpouseWorking,
+    string? Phone, string? Email,
+    string? AddressLine, string? City,
+    string? EmergencyContactName, string? EmergencyContactPhone,
+    string? BankName, string? BankIban,
+    DateOnly? NationalIdExpiry, string? PassportNumber, DateOnly? PassportExpiry,
+    Guid? DepartmentId, Guid? JobTitleId, Guid? BranchId, Guid? ManagerId,
     DateOnly HireDate, bool IsSscExempt);
 
 public record UpdateEmployeeRequest(
     string FirstNameAr, string LastNameAr, string FirstNameEn, string LastNameEn,
-    string? Phone, string? Email, Guid? DepartmentId, Guid? JobTitleId, Guid? BranchId,
-    EmployeeStatus Status, bool IsSscExempt);
+    PulseHr.Domain.Enums.MaritalStatus? MaritalStatus, bool IsSpouseWorking,
+    string? Phone, string? Email,
+    string? AddressLine, string? City,
+    string? EmergencyContactName, string? EmergencyContactPhone,
+    string? BankName, string? BankIban,
+    DateOnly? NationalIdExpiry, string? PassportNumber, DateOnly? PassportExpiry,
+    Guid? DepartmentId, Guid? JobTitleId, Guid? BranchId,
+    Guid? ManagerId, EmployeeStatus Status, bool IsSscExempt);
 
 public record AddContractRequest(
     ContractType Type, DateOnly StartDate, DateOnly? EndDate, DateOnly? ProbationEnd);
@@ -527,4 +652,6 @@ public record AllowanceRequest(
 
 public record AddAdjustmentRequest(
     AdjustmentType Type, string NameAr, string NameEn, decimal Amount,
-    int? ApplicableMonth, int? ApplicableYear, bool IsRecurring, string? Notes);
+    int? ApplicableMonth, int? ApplicableYear, bool IsRecurring, string? Notes,
+    DateOnly? AttendanceDate, int? AttendanceMinutes);
+

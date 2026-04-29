@@ -22,3 +22,18 @@ public class AttendanceRecord
     public Employee? Employee { get; set; }
     public Branch? Branch { get; set; }
 }
+
+/// <summary>
+/// Records minutes of lateness already addressed (via salary or leave deduction) on a specific
+/// attendance date. Used by the monthly attendance view to subtract from cumulative missing.
+/// </summary>
+public class AttendanceCredit
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EmployeeId { get; set; }
+    public DateOnly Date { get; set; }
+    public int Minutes { get; set; }
+    public string? Mode { get; set; }   // "salary" or "leave"
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    public Employee? Employee { get; set; }
+}

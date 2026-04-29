@@ -16,9 +16,18 @@ dist/
 .env
 .env.local
 .env.*.local
+.env.production
+.env.deploy
 appsettings.*.json
 !appsettings.json
 !appsettings.Development.json
+!appsettings.Production.json
+
+# Runtime / data
+App_Data/
+*.bak
+*.mdf
+*.ldf
 
 # IDE
 .idea/

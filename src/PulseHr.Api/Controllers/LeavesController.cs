@@ -4,8 +4,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using PulseHr.Api.Localization;
+using PulseHr.Api.Middleware;
 using PulseHr.Api.Resources;
 using PulseHr.Application.Leaves.Services;
+using PulseHr.Application.Notifications;
 using PulseHr.Domain.Entities;
 using PulseHr.Domain.Enums;
 using PulseHr.Infrastructure.Persistence;
@@ -16,8 +18,21 @@ namespace PulseHr.Api.Controllers;
 [Route("api/v1/leaves")]
 [Authorize]
 public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
+    INotificationService notify,
     IStringLocalizer<SharedResources> loc) : ControllerBase
 {
+    /// <summary>
+    /// Self-service: current user's own leave balance for the given year.
+    /// Mobile app endpoint — derives EmployeeId from JWT.
+    /// </summary>
+    [HttpGet("balance/me")]
+    public async Task<IActionResult> GetMyBalance([FromQuery] int? year)
+    {
+        var employeeId = await User.GetEmployeeIdAsync(db);
+        if (employeeId == null) return Forbid();
+        return await GetBalance(employeeId.Value, year);
+    }
+
     [HttpGet("balance/{employeeId:guid}")]
     public async Task<IActionResult> GetBalance(Guid employeeId, [FromQuery] int? year)
     {
@@ -77,8 +92,9 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
 
         var items = requests.Select(r => new
         {
-            r.Id, r.EmployeeId, r.StartDate, r.EndDate, r.DaysRequested,
+            r.Id, r.EmployeeId, r.StartDate, r.EndDate, r.DaysRequested, r.IsHalfDay,
             r.Reason, r.Status, r.CreatedAt, r.ApprovedAt, r.RejectionNote,
+            r.ManagerId, r.ManagerApprovedAt, r.HrApprovedAt,
             employeeName = LanguageExtensions.Localized(
                 $"{r.Employee?.FirstNameAr} {r.Employee?.LastNameAr}",
                 $"{r.Employee?.FirstNameEn} {r.Employee?.LastNameEn}"),
@@ -92,6 +108,12 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         return Ok(new { total, page, pageSize, items });
     }
 
+    /// <summary>
+    /// Submit a leave request. Two-step flow:
+    ///   - If the requester has a direct manager → status = PendingManager.
+    ///   - Otherwise (no manager) → status = PendingHr (skips manager step).
+    ///   - SuperAdmin requests auto-approve (top of chain).
+    /// </summary>
     [HttpPost("requests")]
     public async Task<IActionResult> SubmitRequest([FromBody] SubmitLeaveRequest req)
     {
@@ -102,11 +124,27 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         var employeeId = user.EmployeeId.Value;
         var year = req.StartDate.Year;
 
+        // Half-day requests are always 0.5 regardless of the dates supplied
+        var daysRequested = req.IsHalfDay ? 0.5m : req.DaysRequested;
+
         var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
             b.EmployeeId == employeeId && b.LeaveTypeId == req.LeaveTypeId && b.Year == year);
 
-        if (balance == null || balance.RemainingDays < req.DaysRequested)
+        if (balance == null || balance.RemainingDays < daysRequested)
             return BadRequest(new { error = loc["InsufficientLeaveBalance"].Value });
+
+        var employee = await db.Employees.FirstAsync(e => e.Id == employeeId);
+        var role = user.Role;
+        var isTopOfChain = role == "SuperAdmin" || (role == "HRAdmin" && employee.ManagerId == null);
+
+        // Status routing:
+        //  - SuperAdmin: auto-approve (deduct balance now)
+        //  - Has manager: PendingManager (waiting on supervisor)
+        //  - No manager: PendingHr (skip-step, goes straight to HR/SuperAdmin)
+        LeaveStatus status;
+        if (isTopOfChain) status = LeaveStatus.Approved;
+        else if (employee.ManagerId != null) status = LeaveStatus.PendingManager;
+        else status = LeaveStatus.PendingHr;
 
         var leaveRequest = new LeaveRequest
         {
@@ -114,54 +152,192 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
             LeaveTypeId = req.LeaveTypeId,
             StartDate = req.StartDate,
             EndDate = req.EndDate,
-            DaysRequested = req.DaysRequested,
+            DaysRequested = daysRequested,
+            IsHalfDay = req.IsHalfDay,
             Reason = req.Reason,
-            Status = LeaveStatus.Pending
+            Status = status,
+            ManagerId = employee.ManagerId,
+            HrApprovedByUserId = isTopOfChain ? userId : null,
+            HrApprovedAt = isTopOfChain ? DateTimeOffset.UtcNow : null,
+            // Legacy single-step fields kept in sync for any old reader
+            ApprovedBy = isTopOfChain ? userId : null,
+            ApprovedAt = isTopOfChain ? DateTimeOffset.UtcNow : null,
         };
+
+        if (isTopOfChain)
+            balance.UsedDays += daysRequested;
 
         db.LeaveRequests.Add(leaveRequest);
         await db.SaveChangesAsync();
-        return Created($"/api/v1/leaves/requests/{leaveRequest.Id}", new { leaveRequest.Id });
+
+        // Notify the next approver
+        if (status == LeaveStatus.PendingManager && employee.ManagerId != null)
+        {
+            var managerUserId = await db.AppUsers
+                .Where(u => u.EmployeeId == employee.ManagerId)
+                .Select(u => (Guid?)u.Id)
+                .FirstOrDefaultAsync();
+            if (managerUserId != null)
+            {
+                await notify.NotifyAsync(new NotificationPayload
+                {
+                    UserId = managerUserId,
+                    Kind = NotificationKind.LeaveRequested,
+                    TitleAr = "طلب إجازة جديد ينتظر موافقتك",
+                    TitleEn = "A new leave request is awaiting your approval",
+                    Url = "/leaves",
+                });
+            }
+        }
+        else if (status == LeaveStatus.PendingHr)
+        {
+            // Broadcast to SuperAdmins
+            await notify.NotifyAsync(new NotificationPayload
+            {
+                Role = "SuperAdmin",
+                Kind = NotificationKind.LeaveRequested,
+                TitleAr = "طلب إجازة بانتظار موافقة الإدارة",
+                TitleEn = "Leave request awaiting HR approval",
+                Url = "/leaves",
+            });
+        }
+
+        return Created($"/api/v1/leaves/requests/{leaveRequest.Id}", new { leaveRequest.Id, status = leaveRequest.Status.ToString() });
     }
 
+    /// <summary>
+    /// Approve a leave request. Branches on current status:
+    ///   - PendingManager → only the snapshotted manager can approve → transitions to PendingHr.
+    ///   - PendingHr → only SuperAdmin/HRAdmin can approve → transitions to Approved + balance deduction.
+    /// </summary>
     [HttpPut("requests/{id:guid}/approve")]
-    [Authorize(Roles = "SuperAdmin,HRAdmin,Manager")]
     public async Task<IActionResult> Approve(Guid id)
     {
         var request = await db.LeaveRequests.FindAsync(id);
         if (request == null) return NotFound(new { error = loc["LeaveRequestNotFound"].Value });
-        if (request.Status != LeaveStatus.Pending)
-            return BadRequest(new { error = loc["LeaveRequestNotPending"].Value });
 
         var approverId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? "";
+        var isHr = role == "SuperAdmin" || role == "HRAdmin";
+        var myEmployeeId = await db.AppUsers
+            .Where(u => u.Id == approverId)
+            .Select(u => u.EmployeeId)
+            .FirstOrDefaultAsync();
 
-        var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
-            b.EmployeeId == request.EmployeeId &&
-            b.LeaveTypeId == request.LeaveTypeId &&
-            b.Year == request.StartDate.Year);
+        // Manager step
+        if (request.Status == LeaveStatus.PendingManager)
+        {
+            if (myEmployeeId == null || request.ManagerId != myEmployeeId) return Forbid();
+            request.Status = LeaveStatus.PendingHr;
+            request.ManagerApprovedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
 
-        if (balance != null)
-            balance.UsedDays += request.DaysRequested;
+            // Notify SuperAdmin queue
+            await notify.NotifyAsync(new NotificationPayload
+            {
+                Role = "SuperAdmin",
+                Kind = NotificationKind.LeaveRequested,
+                TitleAr = "طلب إجازة بانتظار موافقة الإدارة",
+                TitleEn = "Leave request awaiting HR approval",
+                Url = "/leaves",
+            });
+            return NoContent();
+        }
 
-        request.Status = LeaveStatus.Approved;
-        request.ApprovedBy = approverId;
-        request.ApprovedAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync();
-        return NoContent();
+        // HR step
+        if (request.Status == LeaveStatus.PendingHr || request.Status == LeaveStatus.Pending)
+        {
+            if (!isHr) return Forbid();
+
+            var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
+                b.EmployeeId == request.EmployeeId &&
+                b.LeaveTypeId == request.LeaveTypeId &&
+                b.Year == request.StartDate.Year);
+
+            if (balance != null)
+                balance.UsedDays += request.DaysRequested;
+
+            request.Status = LeaveStatus.Approved;
+            request.HrApprovedByUserId = approverId;
+            request.HrApprovedAt = DateTimeOffset.UtcNow;
+            request.ApprovedBy = approverId;
+            request.ApprovedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+
+            // Notify the requester
+            var requesterUserId = await db.AppUsers
+                .Where(u => u.EmployeeId == request.EmployeeId)
+                .Select(u => (Guid?)u.Id)
+                .FirstOrDefaultAsync();
+            if (requesterUserId != null)
+            {
+                await notify.NotifyAsync(new NotificationPayload
+                {
+                    UserId = requesterUserId,
+                    Kind = NotificationKind.LeaveApproved,
+                    TitleAr = "تمت الموافقة على طلب إجازتك",
+                    TitleEn = "Your leave request was approved",
+                    Url = "/leaves",
+                });
+            }
+            return NoContent();
+        }
+
+        return BadRequest(new { error = loc["LeaveRequestNotPending"].Value });
     }
 
+    /// <summary>Reject a request at any pending stage (manager or HR).</summary>
     [HttpPut("requests/{id:guid}/reject")]
-    [Authorize(Roles = "SuperAdmin,HRAdmin,Manager")]
     public async Task<IActionResult> Reject(Guid id, [FromBody] RejectLeaveRequest req)
     {
         var request = await db.LeaveRequests.FindAsync(id);
         if (request == null) return NotFound(new { error = loc["LeaveRequestNotFound"].Value });
-        if (request.Status != LeaveStatus.Pending)
+
+        var approverId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? "";
+        var isHr = role == "SuperAdmin" || role == "HRAdmin";
+        var myEmployeeId = await db.AppUsers
+            .Where(u => u.Id == approverId)
+            .Select(u => u.EmployeeId)
+            .FirstOrDefaultAsync();
+
+        // Authorization: caller must be the right person for the current stage
+        if (request.Status == LeaveStatus.PendingManager)
+        {
+            if (myEmployeeId == null || request.ManagerId != myEmployeeId) return Forbid();
+        }
+        else if (request.Status == LeaveStatus.PendingHr || request.Status == LeaveStatus.Pending)
+        {
+            if (!isHr) return Forbid();
+        }
+        else
+        {
             return BadRequest(new { error = loc["LeaveRequestNotPending"].Value });
+        }
 
         request.Status = LeaveStatus.Rejected;
         request.RejectionNote = req.Note;
+        request.RejectedByUserId = approverId;
+        request.RejectedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+
+        var requesterUserId = await db.AppUsers
+            .Where(u => u.EmployeeId == request.EmployeeId)
+            .Select(u => (Guid?)u.Id)
+            .FirstOrDefaultAsync();
+        if (requesterUserId != null)
+        {
+            await notify.NotifyAsync(new NotificationPayload
+            {
+                UserId = requesterUserId,
+                Kind = NotificationKind.LeaveRejected,
+                TitleAr = "تم رفض طلب إجازتك",
+                TitleEn = "Your leave request was rejected",
+                BodyAr = req.Note,
+                BodyEn = req.Note,
+                Url = "/leaves",
+            });
+        }
         return NoContent();
     }
 
@@ -175,6 +351,53 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
             name = LanguageExtensions.Localized(t.NameAr, t.NameEn),
             t.NameAr, t.NameEn, t.IsPaid, t.MaxDays, t.HalfPayAfterDays
         }));
+    }
+
+    [HttpPost("balance/deduct/{employeeId:guid}")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin,Manager")]
+    public async Task<IActionResult> DeductBalance(Guid employeeId, [FromBody] DeductBalanceRequest req)
+    {
+        if (req.Days <= 0) return BadRequest(new { error = "DaysMustBePositive" });
+
+        var employee = await db.Employees.FindAsync(employeeId);
+        if (employee == null) return NotFound(new { error = loc["EmployeeNotFound"].Value });
+
+        var code = string.IsNullOrWhiteSpace(req.LeaveTypeCode) ? "ANNUAL" : req.LeaveTypeCode;
+        var leaveType = await db.LeaveTypes.FirstOrDefaultAsync(l => l.Code == code);
+        if (leaveType == null) return NotFound(new { error = "LeaveTypeNotFound" });
+
+        var year = req.Year ?? DateTime.UtcNow.Year;
+        var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
+            b.EmployeeId == employeeId && b.LeaveTypeId == leaveType.Id && b.Year == year);
+
+        if (balance == null)
+        {
+            var annualEntitlement = leaveSvc.GetAnnualEntitlement(employee.HireDate, year);
+            var entitled = code == "ANNUAL" ? (decimal)annualEntitlement : (decimal)leaveType.MaxDays;
+            balance = new LeaveBalance { EmployeeId = employeeId, LeaveTypeId = leaveType.Id, Year = year, EntitledDays = entitled, UsedDays = 0 };
+            db.LeaveBalances.Add(balance);
+        }
+
+        if (balance.RemainingDays < req.Days)
+            return BadRequest(new { error = "InsufficientBalance", remaining = balance.RemainingDays });
+
+        balance.UsedDays += req.Days;
+
+        // Optional: record an attendance credit so the monthly view can subtract these minutes
+        if (req.AttendanceDate is { } credDate && req.AttendanceMinutes is { } credMin && credMin > 0)
+        {
+            db.AttendanceCredits.Add(new AttendanceCredit
+            {
+                EmployeeId = employeeId,
+                Date = credDate,
+                Minutes = credMin,
+                Mode = "leave",
+            });
+        }
+
+        await db.SaveChangesAsync();
+
+        return Ok(new { balance.EntitledDays, balance.UsedDays, balance.RemainingDays });
     }
 
     [HttpPost("balance/initialize/{employeeId:guid}")]
@@ -215,5 +438,7 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
     }
 }
 
-public record SubmitLeaveRequest(Guid LeaveTypeId, DateOnly StartDate, DateOnly EndDate, decimal DaysRequested, string? Reason);
+public record SubmitLeaveRequest(Guid LeaveTypeId, DateOnly StartDate, DateOnly EndDate, decimal DaysRequested, bool IsHalfDay, string? Reason);
 public record RejectLeaveRequest(string? Note);
+public record DeductBalanceRequest(decimal Days, int? Year, string? LeaveTypeCode, string? Reason,
+    DateOnly? AttendanceDate, int? AttendanceMinutes);

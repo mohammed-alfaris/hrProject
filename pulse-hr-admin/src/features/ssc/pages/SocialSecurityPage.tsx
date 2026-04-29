@@ -101,7 +101,7 @@ export function SocialSecurityPage() {
                     t('ssc.columns.sscBase'), t('ssc.columns.employeeShare'),
                     t('ssc.columns.employerShare'), t('ssc.columns.total'),
                     t('ssc.columns.capApplied')].map((col) => (
-                    <th key={col} className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
+                    <th key={col} className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                       {col}
                     </th>
                   ))}
@@ -110,15 +110,15 @@ export function SocialSecurityPage() {
               <tbody className="divide-y divide-outline-variant/20">
                 {report.entries.map((entry) => (
                   <tr key={entry.employeeId} className={`hover:bg-surface-container/40 transition-colors ${entry.sscCapApplied ? 'bg-warning-container/20' : ''}`}>
-                    <td className="ps-4 py-3.5">
+                    <td className="px-4 py-3.5 text-center">
                       <p className="font-medium text-on-surface">{entry.employeeName}</p>
                     </td>
-                    <td className="px-4 py-3.5 numeric">{fmt(entry.grossSalary)}</td>
-                    <td className="px-4 py-3.5 numeric">{fmt(entry.sscBase)}</td>
-                    <td className="px-4 py-3.5 numeric text-error">-{fmt(entry.sscEmployeeShare)}</td>
-                    <td className="px-4 py-3.5 numeric text-error">-{fmt(entry.sscEmployerShare)}</td>
-                    <td className="px-4 py-3.5 numeric font-semibold text-on-surface">{fmt(entry.totalSsc)}</td>
-                    <td className="px-4 py-3.5">
+                    <td className="px-4 py-3.5 numeric text-center">{fmt(entry.grossSalary)}</td>
+                    <td className="px-4 py-3.5 numeric text-center">{fmt(entry.sscBase)}</td>
+                    <td className="px-4 py-3.5 numeric text-error text-center">-{fmt(entry.sscEmployeeShare)}</td>
+                    <td className="px-4 py-3.5 numeric text-error text-center">-{fmt(entry.sscEmployerShare)}</td>
+                    <td className="px-4 py-3.5 numeric font-semibold text-on-surface text-center">{fmt(entry.totalSsc)}</td>
+                    <td className="px-4 py-3.5 text-center">
                       {entry.sscCapApplied ? (
                         <span className="badge badge-warning">{t('payroll.capApplied')}</span>
                       ) : (
@@ -130,10 +130,10 @@ export function SocialSecurityPage() {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-outline-variant/40 bg-surface-container-low font-semibold">
-                  <td colSpan={3} className="ps-4 py-3 text-on-surface">{t('common.totals')}</td>
-                  <td className="px-4 py-3 numeric text-error">-{fmt(report.totalEmployeeShare)}</td>
-                  <td className="px-4 py-3 numeric text-error">-{fmt(report.totalEmployerShare)}</td>
-                  <td className="px-4 py-3 numeric text-on-surface">{fmt(report.totalSsc)}</td>
+                  <td colSpan={3} className="px-4 py-3 text-on-surface text-center">{t('common.totals')}</td>
+                  <td className="px-4 py-3 numeric text-error text-center">-{fmt(report.totalEmployeeShare)}</td>
+                  <td className="px-4 py-3 numeric text-error text-center">-{fmt(report.totalEmployerShare)}</td>
+                  <td className="px-4 py-3 numeric text-on-surface text-center">{fmt(report.totalSsc)}</td>
                   <td />
                 </tr>
               </tfoot>

@@ -1,5 +1,7 @@
 namespace PulseHr.Domain.Entities;
 
+public enum PayFrequency { Monthly, BiWeekly, Weekly }
+
 public class Department
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -11,6 +13,8 @@ public class Department
     public int WorkDays { get; set; } = 31;
     public TimeOnly? WorkStartTime { get; set; }
     public TimeOnly? WorkEndTime { get; set; }
+    /// <summary>Payroll cycle for this department's employees. Default Monthly.</summary>
+    public PayFrequency PayFrequency { get; set; } = PayFrequency.Monthly;
     public ICollection<Employee> Employees { get; set; } = new List<Employee>();
     public ICollection<JobTitle> JobTitles { get; set; } = new List<JobTitle>();
 }

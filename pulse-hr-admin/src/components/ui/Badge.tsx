@@ -1,4 +1,5 @@
 import React from 'react'
+import { useTranslation } from 'react-i18next'
 import type { EmployeeStatus } from '../../types/employee'
 import type { LeaveStatus } from '../../types/leave'
 import type { PayrollEntryStatus } from '../../types/payroll'
@@ -16,33 +17,33 @@ export function Badge({ variant = 'neutral', children, className = '' }: BadgePr
 }
 
 export function EmployeeStatusBadge({ status }: { status: EmployeeStatus }) {
-  const map: Record<EmployeeStatus, { variant: BadgeVariant; label: string }> = {
-    Active: { variant: 'success', label: 'Active' },
-    Inactive: { variant: 'neutral', label: 'Inactive' },
-    OnLeave: { variant: 'warning', label: 'On Leave' },
-    Terminated: { variant: 'error', label: 'Terminated' },
+  const { t } = useTranslation()
+  const variant: Record<EmployeeStatus, BadgeVariant> = {
+    Active: 'success',
+    Inactive: 'neutral',
+    OnLeave: 'warning',
+    Terminated: 'error',
   }
-  const { variant, label } = map[status]
-  return <Badge variant={variant}>{label}</Badge>
+  return <Badge variant={variant[status]}>{t(`employees.statuses.${status}`)}</Badge>
 }
 
 export function LeaveStatusBadge({ status }: { status: LeaveStatus }) {
-  const map: Record<LeaveStatus, { variant: BadgeVariant; label: string }> = {
-    Pending: { variant: 'warning', label: 'Pending' },
-    Approved: { variant: 'success', label: 'Approved' },
-    Rejected: { variant: 'error', label: 'Rejected' },
-    Cancelled: { variant: 'neutral', label: 'Cancelled' },
+  const { t } = useTranslation()
+  const variant: Record<LeaveStatus, BadgeVariant> = {
+    Pending: 'warning',
+    Approved: 'success',
+    Rejected: 'error',
+    Cancelled: 'neutral',
   }
-  const { variant, label } = map[status]
-  return <Badge variant={variant}>{label}</Badge>
+  return <Badge variant={variant[status]}>{t(`leaves.statuses.${status}`)}</Badge>
 }
 
 export function PayrollStatusBadge({ status }: { status: PayrollEntryStatus }) {
-  const map: Record<PayrollEntryStatus, { variant: BadgeVariant; label: string }> = {
-    Calculated: { variant: 'success', label: 'Calculated' },
-    PendingReview: { variant: 'neutral', label: 'Pending Review' },
-    Error: { variant: 'error', label: 'Error' },
+  const { t } = useTranslation()
+  const variant: Record<PayrollEntryStatus, BadgeVariant> = {
+    Calculated: 'success',
+    PendingReview: 'neutral',
+    Error: 'error',
   }
-  const { variant, label } = map[status]
-  return <Badge variant={variant}>{label}</Badge>
+  return <Badge variant={variant[status]}>{t(`payroll.statuses.${status}`)}</Badge>
 }

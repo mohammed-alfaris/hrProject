@@ -15,15 +15,27 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
     public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
     public DbSet<PayrollEntry> PayrollEntries => Set<PayrollEntry>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+    public DbSet<AttendanceCredit> AttendanceCredits => Set<AttendanceCredit>();
+    public DbSet<EmployeeShift> EmployeeShifts => Set<EmployeeShift>();
+    public DbSet<ManualCheckInRequest> ManualCheckInRequests => Set<ManualCheckInRequest>();
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
     public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+    public DbSet<LeaveDelegation> LeaveDelegations => Set<LeaveDelegation>();
+    public DbSet<EarlyLeaveRequest> EarlyLeaveRequests => Set<EarlyLeaveRequest>();
     public DbSet<SscSettings> SscSettings => Set<SscSettings>();
     public DbSet<TaxBracket> TaxBrackets => Set<TaxBracket>();
     public DbSet<TaxExemption> TaxExemptions => Set<TaxExemption>();
     public DbSet<AppUser> AppUsers => Set<AppUser>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<LoginAudit> LoginAudits => Set<LoginAudit>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<DevicePushToken> DevicePushTokens => Set<DevicePushToken>();
     public DbSet<EmployeeAdjustment> EmployeeAdjustments => Set<EmployeeAdjustment>();
+    public DbSet<EmployeeDocument> EmployeeDocuments => Set<EmployeeDocument>();
+    public DbSet<OnboardingItemTemplate> OnboardingItemTemplates => Set<OnboardingItemTemplate>();
+    public DbSet<EmployeeOnboardingItem> EmployeeOnboardingItems => Set<EmployeeOnboardingItem>();
+    public DbSet<Holiday> Holidays => Set<Holiday>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -34,7 +46,8 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
         {
             e.ToTable("employees");
             e.HasKey(x => x.Id);
-            e.HasIndex(x => x.NationalId).IsUnique();
+            // Unique only when present — allow multiple NULLs (some hires don't have a NID yet).
+            e.HasIndex(x => x.NationalId).IsUnique().HasFilter("[NationalId] IS NOT NULL");
             e.Property(x => x.NationalId).HasMaxLength(10);
             e.Property(x => x.FirstNameAr).HasMaxLength(100);
             e.Property(x => x.LastNameAr).HasMaxLength(100);
@@ -44,9 +57,54 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.Property(x => x.Phone).HasMaxLength(20);
             e.Property(x => x.SscNumber).HasMaxLength(20);
             e.Property(x => x.EmployeeCode).HasMaxLength(20);
+            e.Property(x => x.AddressLine).HasMaxLength(300);
+            e.Property(x => x.City).HasMaxLength(100);
+            e.Property(x => x.EmergencyContactName).HasMaxLength(150);
+            e.Property(x => x.EmergencyContactPhone).HasMaxLength(20);
+            e.Property(x => x.BankName).HasMaxLength(100);
+            e.Property(x => x.BankIban).HasMaxLength(34);
+            e.Property(x => x.PassportNumber).HasMaxLength(20);
             e.HasOne(x => x.Department).WithMany(d => d.Employees).HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Branch).WithMany(b => b.Employees).HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.JobTitle).WithMany(j => j.Employees).HasForeignKey(x => x.JobTitleId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        // EmployeeDocument
+        mb.Entity<EmployeeDocument>(e =>
+        {
+            e.ToTable("employee_documents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FileName).HasMaxLength(260).IsRequired();
+            e.Property(x => x.ContentType).HasMaxLength(120).IsRequired();
+            e.Property(x => x.StoragePath).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => x.EmployeeId);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // OnboardingItemTemplate
+        mb.Entity<OnboardingItemTemplate>(e =>
+        {
+            e.ToTable("onboarding_item_templates");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TitleAr).HasMaxLength(200).IsRequired();
+            e.Property(x => x.TitleEn).HasMaxLength(200).IsRequired();
+            e.Property(x => x.DescriptionAr).HasMaxLength(1000);
+            e.Property(x => x.DescriptionEn).HasMaxLength(1000);
+        });
+
+        // EmployeeOnboardingItem
+        mb.Entity<EmployeeOnboardingItem>(e =>
+        {
+            e.ToTable("employee_onboarding_items");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.TitleAr).HasMaxLength(200).IsRequired();
+            e.Property(x => x.TitleEn).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.EmployeeId);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Template).WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // Department
@@ -172,6 +230,16 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        // AttendanceCredit
+        mb.Entity<AttendanceCredit>(e =>
+        {
+            e.ToTable("attendance_credits");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.EmployeeId, x.Date });
+            e.Property(x => x.Mode).HasMaxLength(20);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         // LeaveType
         mb.Entity<LeaveType>(e =>
         {
@@ -189,11 +257,23 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.ToTable("leave_balances");
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.EmployeeId, x.LeaveTypeId, x.Year }).IsUnique();
-            e.Property(x => x.EntitledDays).HasPrecision(5, 1);
-            e.Property(x => x.UsedDays).HasPrecision(5, 1);
+            e.Property(x => x.EntitledDays).HasPrecision(9, 4);
+            e.Property(x => x.UsedDays).HasPrecision(9, 4);
+            e.Property(x => x.CarryOverDays).HasPrecision(9, 4);
             e.Ignore(x => x.RemainingDays);
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.LeaveType).WithMany().HasForeignKey(x => x.LeaveTypeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // LeaveDelegation
+        mb.Entity<LeaveDelegation>(e =>
+        {
+            e.ToTable("leave_delegations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.HasIndex(x => new { x.FromManagerEmployeeId, x.StartDate, x.EndDate });
+            e.HasOne(x => x.FromManager).WithMany().HasForeignKey(x => x.FromManagerEmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.ToManager).WithMany().HasForeignKey(x => x.ToManagerEmployeeId).OnDelete(DeleteBehavior.NoAction);
         });
 
         // LeaveRequest
@@ -201,11 +281,26 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
         {
             e.ToTable("leave_requests");
             e.HasKey(x => x.Id);
-            e.Property(x => x.DaysRequested).HasPrecision(5, 1);
+            e.Property(x => x.DaysRequested).HasPrecision(9, 4);
             e.Property(x => x.Reason).HasMaxLength(1000);
             e.Property(x => x.RejectionNote).HasMaxLength(500);
+            e.HasIndex(x => x.Status);
             e.HasOne(x => x.Employee).WithMany(emp => emp.LeaveRequests).HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.LeaveType).WithMany().HasForeignKey(x => x.LeaveTypeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        // EarlyLeaveRequest (مغادرة)
+        mb.Entity<EarlyLeaveRequest>(e =>
+        {
+            e.ToTable("early_leave_requests");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.EmployeeId, x.Date });
+            e.HasIndex(x => x.Status);
+            e.Property(x => x.Reason).HasMaxLength(1000);
+            e.Property(x => x.RejectionNote).HasMaxLength(500);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
         });
 
         // SscSettings
@@ -254,13 +349,90 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.HasMany(x => x.RefreshTokens).WithOne(r => r.User).HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        // Holiday
+        mb.Entity<Holiday>(e =>
+        {
+            e.ToTable("holidays");
+            e.HasKey(x => x.Id);
+            // Composite uniqueness: same date can exist for different departments. NULL DepartmentId = global.
+            e.HasIndex(x => new { x.Date, x.DepartmentId }).IsUnique();
+            e.Property(x => x.NameAr).HasMaxLength(200);
+            e.Property(x => x.NameEn).HasMaxLength(200);
+            e.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // EmployeeShift
+        mb.Entity<EmployeeShift>(e =>
+        {
+            e.ToTable("employee_shifts");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => new { x.EmployeeId, x.EffectiveFrom });
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // ManualCheckInRequest
+        mb.Entity<ManualCheckInRequest>(e =>
+        {
+            e.ToTable("manual_checkin_requests");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Reason).HasMaxLength(500).IsRequired();
+            e.Property(x => x.RejectionNote).HasMaxLength(500);
+            e.HasIndex(x => new { x.EmployeeId, x.Date });
+            e.HasIndex(x => x.Status);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         // RefreshToken
         mb.Entity<RefreshToken>(e =>
         {
             e.ToTable("refresh_tokens");
             e.HasKey(x => x.Id);
-            e.Property(x => x.Token).HasMaxLength(500);
+            e.Property(x => x.TokenHash).HasMaxLength(128).IsRequired();
+            e.HasIndex(x => x.TokenHash).IsUnique();
             e.Ignore(x => x.IsActive);
+        });
+
+        // LoginAudit
+        mb.Entity<LoginAudit>(e =>
+        {
+            e.ToTable("login_audits");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Username).HasMaxLength(100).IsRequired();
+            e.Property(x => x.FailureReason).HasMaxLength(50);
+            e.Property(x => x.IpAddress).HasMaxLength(45);
+            e.Property(x => x.UserAgent).HasMaxLength(500);
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.At);
+        });
+
+        // Notification
+        mb.Entity<Notification>(e =>
+        {
+            e.ToTable("notifications");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Role).HasMaxLength(50);
+            e.Property(x => x.TitleAr).HasMaxLength(200).IsRequired();
+            e.Property(x => x.TitleEn).HasMaxLength(200).IsRequired();
+            e.Property(x => x.BodyAr).HasMaxLength(1000);
+            e.Property(x => x.BodyEn).HasMaxLength(1000);
+            e.Property(x => x.Url).HasMaxLength(500);
+            e.HasIndex(x => new { x.UserId, x.IsRead });
+            e.HasIndex(x => new { x.Role, x.CreatedAt });
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // DevicePushToken
+        mb.Entity<DevicePushToken>(e =>
+        {
+            e.ToTable("device_push_tokens");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Token).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Platform).HasMaxLength(20).IsRequired();
+            e.Property(x => x.DeviceModel).HasMaxLength(100);
+            e.HasIndex(x => x.Token).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

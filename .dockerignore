@@ -1,0 +1,45 @@
+# Don't ship local build artifacts into the image — let multi-stage builds rebuild from source.
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/.vite
+**/.next
+
+# Source-control + IDE files aren't needed in containers
+.git
+.github
+.gitignore
+.gitattributes
+.idea
+.vscode
+*.user
+*.suo
+.vs
+
+# Local environment + secrets — never enter the image
+.env
+.env.local
+.env.*.local
+.env.production
+.env.deploy
+
+# Mobile app — separate pipeline, not part of API/web images
+pulse_hr_mobile
+
+# Logs and ad-hoc data
+*.log
+api.log
+App_Data
+*.bak
+*.mdf
+*.ldf
+
+# OS noise
+Thumbs.db
+.DS_Store
+
+# Test data
+TestResults
+coverage
+*.zip

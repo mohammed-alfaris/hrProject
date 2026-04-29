@@ -30,6 +30,6 @@ export const useUiStore = create<UiState>()(
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarOpen: (open) => set({ sidebarOpen: open }),
     }),
-    { name: 'pulse-hr-ui', partialize: (s) => ({ language: s.language, dir: s.dir }) },
+    { name: 'pulse-hr-ui', partialize: (s) => ({ language: s.language, dir: s.dir, sidebarOpen: s.sidebarOpen }) },
   ),
 )

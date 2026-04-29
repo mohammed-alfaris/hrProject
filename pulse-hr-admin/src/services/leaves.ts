@@ -37,4 +37,30 @@ export const leavesService = {
 
   reject: (id: string, note?: string) =>
     api.put(`/leaves/requests/${id}/reject`, { note }),
+
+  deductBalance: (employeeId: string, data: { days: number; year?: number; leaveTypeCode?: string; reason?: string; attendanceDate?: string; attendanceMinutes?: number }) =>
+    api.post<{ entitledDays: number; usedDays: number; remainingDays: number }>(`/leaves/balance/deduct/${employeeId}`, data).then(r => r.data),
+}
+
+export interface EarlyLeaveRequest {
+  id: string
+  employeeId: string
+  employeeName: string
+  date: string
+  startTime: string
+  endTime: string
+  minutes: number
+  reason?: string
+  status: 'PendingManager' | 'PendingHr' | 'Approved' | 'Rejected'
+  managerId?: string | null
+  managerApprovedAt?: string | null
+  hrApprovedAt?: string | null
+  rejectedAt?: string | null
+  rejectionNote?: string | null
+  createdAt: string
+}
+
+export const earlyLeavesService = {
+  listForEmployee: (employeeId: string) =>
+    api.get<EarlyLeaveRequest[]>(`/early-leaves/employee/${employeeId}`).then(r => r.data),
 }

@@ -11,8 +11,11 @@
     "taxSettings": "Tax Settings",
     "reports": "Reports",
     "departments": "Departments",
+    "users": "Users",
     "settings": "Settings",
-    "logout": "Logout"
+    "logout": "Logout",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar"
   },
   "auth": {
     "login": "Sign In",
@@ -22,7 +25,67 @@
     "password": "Password",
     "signingIn": "Signing in...",
     "forgotPassword": "Forgot password?",
-    "invalidCredentials": "Invalid username or password"
+    "invalidCredentials": "Invalid username or password",
+    "forgotTitle": "Reset your password",
+    "forgotSubtitle": "Enter your username and we'll send a reset link",
+    "forgotSent": "If an account exists, a reset link will be sent shortly.",
+    "sendResetLink": "Send reset link",
+    "backToLogin": "← Back to sign in",
+    "resetTitle": "Set a new password",
+    "resetSubtitle": "Enter the token you received and your new password",
+    "resetToken": "Reset token",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "resetPassword": "Reset password",
+    "passwordsDontMatch": "Passwords don't match",
+    "resetNowLink": "Reset now →"
+  },
+  "users": {
+    "title": "User Management",
+    "subtitle": "Create login accounts and manage permissions",
+    "addUser": "Add user",
+    "username": "Username",
+    "email": "Email",
+    "password": "Password",
+    "role": "Role",
+    "linkedEmployee": "Linked employee",
+    "noLinkedEmployee": "No linked employee",
+    "status": "Status",
+    "lastLogin": "Last login",
+    "active": "Active",
+    "inactive": "Inactive",
+    "locked": "Locked",
+    "activeAccount": "Active account",
+    "allRoles": "All roles",
+    "searchPlaceholder": "Search by username or email...",
+    "empty": "No users",
+    "resetPassword": "Reset password",
+    "newPassword": "New password",
+    "unlock": "Unlock",
+    "deactivate": "Deactivate",
+    "confirmDeactivate": "Deactivate this user? All sessions will end.",
+    "passwordPolicy": "At least 8 characters, with upper- and lowercase letters and a digit.",
+    "created": "User created",
+    "updated": "User updated",
+    "passwordReset": "Password changed",
+    "unlocked": "Account unlocked",
+    "deactivated": "Account deactivated",
+    "roles": {
+      "SuperAdmin": "Super Admin",
+      "HRAdmin": "HR Admin",
+      "Manager": "Manager",
+      "Employee": "Employee",
+      "ReadOnlyAdmin": "Read-only Admin"
+    }
+  },
+  "noAdmin": {
+    "title": "Admin portal only",
+    "subtitle": "Hi {{name}} — for your day-to-day, please use the mobile app.",
+    "what": "From the PulseHR mobile app you can:",
+    "bullet1": "Check in and check out",
+    "bullet2": "Submit leave and early-leave requests",
+    "bullet3": "View leave balance and payslips",
+    "bullet4": "Update your personal information"
   },
   "dashboard": {
     "title": "Overview",
@@ -37,6 +100,10 @@
     "export": "Export",
     "aboveTarget": "Above Target",
     "requiresAttention": "Requires Attention",
+    "noPendingRequests": "No pending requests",
+    "active": "Active",
+    "attendanceRealtime": "Real-time via attendance",
+    "onLeaveCount": "{{count}} on leave",
     "pendingProcessing": "Pending Processing",
     "thisMonth": "This Month",
     "headcountByDept": "Headcount by Department",
@@ -67,6 +134,8 @@
       "department": "Department",
       "branch": "Branch",
       "jobTitle": "Job Title",
+      "manager": "Manager",
+      "spouseStatus": "Spouse Employment",
       "sscExempt": "SSC Exempt",
       "contract": "Contract",
       "type": "Type",
@@ -121,6 +190,20 @@
       "department": "Department",
       "jobTitle": "Job Title",
       "branch": "Branch",
+      "manager": "Manager",
+      "managerOptional": "No manager",
+      "spouseStatus": "Spouse Employment",
+      "spouseWorking": "Working (individual 9,000 exemption)",
+      "spouseNotWorking": "Not working (family 18,000 exemption)",
+      "addressLine": "Address",
+      "city": "City",
+      "emergencyContactName": "Emergency contact",
+      "emergencyContactPhone": "Emergency phone",
+      "bankName": "Bank",
+      "bankIban": "IBAN",
+      "nationalIdExpiry": "NID expiry",
+      "passportNumber": "Passport No.",
+      "passportExpiry": "Passport expiry",
       "hireDate": "Hire Date",
       "contractType": "Contract Type",
       "contractEndDate": "Contract End Date",
@@ -263,6 +346,8 @@
     },
     "statuses": {
       "Pending": "Pending",
+      "PendingManager": "Pending Manager",
+      "PendingHr": "Pending HR",
       "Approved": "Approved",
       "Rejected": "Rejected",
       "Cancelled": "Cancelled"
@@ -285,6 +370,23 @@
       "rejectionPlaceholder": "Please provide a reason for rejection..."
     }
   },
+  "earlyLeaves": {
+    "title": "Early Leaves",
+    "noRequests": "No early-leave requests",
+    "columns": {
+      "date": "Date",
+      "time": "Time",
+      "minutes": "Minutes",
+      "reason": "Reason",
+      "status": "Status"
+    },
+    "statuses": {
+      "PendingManager": "Pending Manager",
+      "PendingHr": "Pending HR",
+      "Approved": "Approved",
+      "Rejected": "Rejected"
+    }
+  },
   "attendance": {
     "title": "Attendance Logs",
     "subtitle": "View and monitor employee attendance records",
@@ -292,7 +394,13 @@
     "filter": {
       "from": "From",
       "to": "To",
-      "mockGpsOnly": "Mock GPS only"
+      "mockGpsOnly": "Mock GPS only",
+      "department": "Department",
+      "allDepts": "All Departments",
+      "date": "Date",
+      "period": "Period",
+      "month": "Month",
+      "year": "Year"
     },
     "summary": {
       "checkedIn": "Days Present",
@@ -304,6 +412,7 @@
       "totalEarly": "Total Early (min)",
       "missingMinutes": "Missing minutes",
       "extraMinutes": "Extra minutes",
+      "netMinutes": "Net minutes",
       "net": "Net (Extra − Missing)",
       "earlyDeparture": "Early departure",
       "overtime": "Overtime"
@@ -315,13 +424,106 @@
       "checkOut": "Check Out",
       "hours": "Hours",
       "branch": "Branch",
-      "gpsStatus": "GPS Status"
+      "gpsStatus": "GPS Status",
+      "department": "Department",
+      "missingMin": "Late Minutes",
+      "lateDays": "Late Occurrences (>5 min)",
+      "prevMonth": "Previous Month",
+      "monthStatus": "Current Month Result"
     },
     "gpsStatuses": {
       "WithinGeo": "Within Area",
       "OutsideGeo": "Outside Area",
       "MockGps": "Mock GPS Detected"
     },
+    "tabs": {
+      "logs": "Logs",
+      "missingRanking": "Missing Ranking",
+      "extraRanking": "Extra Ranking",
+      "netRanking": "Net Ranking"
+    },
+    "tabs2": {
+      "all": "All Employees",
+      "late": "Late",
+      "onLeave": "On Leave"
+    },
+    "kpi": {
+      "totalMissing": "Total Missing Minutes",
+      "totalMissingSub": "Sum across all employees",
+      "totalMissingSubMonthly": "Monthly cap: {{limit}} min (5 × workingDays)",
+      "daysPresent": "Days Present",
+      "daysPresentSub": "Active employees checked in",
+      "late": "Latecomers",
+      "lateSub": "Late by more than {{limit}} min",
+      "lateSubMonthly": "Exceeded {{limit}} min OR {{minDays}}+ late days",
+      "absent": "Absentees",
+      "absentSub": "No check-in & not on leave"
+    },
+    "pill": {
+      "present": "Compliant",
+      "withinGrace": "Compliant (within grace)",
+      "lateDaily": "Late",
+      "late": "Late",
+      "exceeded": "Exceeded",
+      "lateAndExceeded": "Late & Exceeded",
+      "absent": "Absent",
+      "onLeave": "On Leave"
+    },
+    "pillDesc": {
+      "present": "No late minutes this month",
+      "withinGrace": "Some minutes within grace (5 min/day), ≤ 6 days and ≤ monthly cap",
+      "late": "More than 6 late days, total within monthly cap",
+      "exceeded": "Exceeded monthly cap (5 × workdays) with ≤ 6 late days",
+      "lateAndExceeded": "More than 6 late days AND exceeded the monthly cap"
+    },
+    "legend": {
+      "title": "Status legend:",
+      "limitNote": "Monthly late limit = 5 × working days in month"
+    },
+    "headerShort": "Attendance",
+    "insights": {
+      "title": "Smart HR Insights",
+      "subtitle": "Comprehensive analysis of attendance data for the month",
+      "adherence": "Adherence Index This Month",
+      "distribution": "Daily Lateness Distribution",
+      "bucketLow": "0–5 min (within limit)",
+      "bucketMid": "6–15 min late",
+      "bucketHigh": "More than 15 min late",
+      "topLate": "Most Frequent Latecomers This Month",
+      "times": "times"
+    },
+    "granularity": {
+      "daily": "Daily",
+      "monthly": "Monthly"
+    },
+    "netSort": {
+      "positive": "Most Positive First",
+      "negative": "Most Negative First"
+    },
+    "adj": {
+      "actions": "Actions",
+      "addRaise": "Add Raise",
+      "addDeduction": "Add Deduction",
+      "deductMonthly": "Deduct {{min}} min (monthly violation)",
+      "raiseTitle": "Add Raise (Bonus)",
+      "deductionTitle": "Add Deduction",
+      "amount": "Amount (JOD)",
+      "days": "Days",
+      "notes": "Notes",
+      "minutes": "min",
+      "raiseSaved": "Raise saved for this month",
+      "deductionSaved": "Deduction saved for this month",
+      "leaveDeducted": "Deducted from annual leave balance",
+      "leaveInsufficient": "Not enough annual leave remaining ({{remaining}})",
+      "annualRemaining": "Annual leave remaining",
+      "noAnnualBalance": "No annual leave balance for this year",
+      "willDeduct": "Will deduct",
+      "mode": {
+        "salary": "Deduct from Salary",
+        "leave": "Take from Annual Leave"
+      }
+    },
+    "rank": "#",
     "records": "records",
     "date": "Date",
     "checkIn": "Check In",
@@ -420,8 +622,18 @@
     "noLeaveData": "No leave data yet",
     "noHeadcountData": "No headcount data yet"
   },
+  "notifications": {
+    "title": "Notifications",
+    "empty": "No notifications",
+    "markAllRead": "Mark all read"
+  },
   "common": {
     "save": "Save",
+    "saving": "Saving...",
+    "sending": "Sending...",
+    "toggleLanguage": "Toggle language",
+    "help": "Help",
+    "actions": "Actions",
     "cancel": "Cancel",
     "edit": "Edit",
     "delete": "Delete",
@@ -437,6 +649,7 @@
     "back": "Back",
     "of": "of",
     "jod": "JOD",
+    "optional": "optional",
     "today": "Today",
     "yes": "Yes",
     "no": "No",
@@ -447,6 +660,7 @@
     "month": "Month",
     "year": "Year",
     "days": "days",
+    "remaining": "remaining",
     "totals": "Totals",
     "gross": "Gross",
     "net": "Net",

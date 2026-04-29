@@ -9,11 +9,53 @@ import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { employeeService } from '../../../services/employees'
 import type { ApiAdjustment } from '../../../services/employees'
 import { attendanceService } from '../../../services/attendance'
+import { leavesService, earlyLeavesService, type EarlyLeaveRequest } from '../../../services/leaves'
 
 const TABS = ['personal', 'contract', 'salary', 'adjustments', 'leaveHistory', 'attendance'] as const
 type Tab = typeof TABS[number]
 
 const MONTHS = [1,2,3,4,5,6,7,8,9,10,11,12]
+
+// Attendance helpers — mirrors logic from AttendanceLogsPage
+const DAILY_GRACE_MIN = 5
+const MIN_LATE_DAYS_RULE4 = 7   // > 6
+
+function computeMissingMin(r: { lateMinutes?: number | null; checkOutLateMinutes?: number | null }): number {
+  return Math.max(0, r.lateMinutes ?? 0) + Math.max(0, -(r.checkOutLateMinutes ?? 0))
+}
+function workingDaysInMonth(year: number, monthIdx0: number, bitmask = 31): number {
+  const last = new Date(Date.UTC(year, monthIdx0 + 1, 0)).getUTCDate()
+  let n = 0
+  for (let i = 1; i <= last; i++) {
+    const dow = new Date(Date.UTC(year, monthIdx0, i)).getUTCDay()
+    if (bitmask & (1 << dow)) n++
+  }
+  return n
+}
+type MonthlyKind = 'present' | 'withinGrace' | 'late' | 'exceeded' | 'lateAndExceeded'
+function classifyMonthly(missing: number, lateDaysCount: number, monthlyLimit: number): MonthlyKind {
+  const lateDaysOver = lateDaysCount > MIN_LATE_DAYS_RULE4 - 1
+  const excessOver = missing > monthlyLimit
+  if (lateDaysOver && excessOver) return 'lateAndExceeded'
+  if (excessOver) return 'exceeded'
+  if (lateDaysOver) return 'late'
+  if (missing > 0) return 'withinGrace'
+  return 'present'
+}
+const MONTHLY_KIND_COLOR: Record<MonthlyKind, string> = {
+  present:          'bg-green-100 text-green-700',
+  withinGrace:      'bg-yellow-100 text-yellow-800',
+  late:             'bg-orange-100 text-orange-700',
+  exceeded:         'bg-red-100 text-red-700',
+  lateAndExceeded:  'bg-purple-200 text-purple-800 font-semibold',
+}
+const MONTHLY_KIND_KEY: Record<MonthlyKind, string> = {
+  present:          'attendance.pill.present',
+  withinGrace:      'attendance.pill.withinGrace',
+  late:             'attendance.pill.late',
+  exceeded:         'attendance.pill.exceeded',
+  lateAndExceeded:  'attendance.pill.lateAndExceeded',
+}
 
 function Field({ label, value, numeric }: { label: string; value?: string | null; numeric?: boolean }) {
   if (!value) return null
@@ -48,6 +90,7 @@ export function EmployeeProfilePage() {
   const [adjNotes, setAdjNotes] = useState('')
   const [attMonth, setAttMonth] = useState(new Date().getMonth() + 1)
   const [attYear, setAttYear] = useState(new Date().getFullYear())
+  const [attGranularity, setAttGranularity] = useState<'daily' | 'monthly'>('daily')
 
   const { data: emp, isLoading } = useQuery({
     queryKey: ['employee', id],
@@ -69,7 +112,54 @@ export function EmployeeProfilePage() {
       const to = `${attYear}-${String(attMonth).padStart(2, '0')}-${lastDay}`
       return attendanceService.list({ employeeId: id!, from, to, pageSize: 50 })
     },
+    enabled: !!id && activeTab === 'attendance' && attGranularity === 'daily',
+  })
+
+  // Yearly attendance for the monthly-aggregation view
+  const { data: yearAttData, isLoading: yearAttLoading } = useQuery({
+    queryKey: ['attendance-profile-year', id, attYear],
+    queryFn: () => attendanceService.list({
+      employeeId: id!,
+      from: `${attYear}-01-01`,
+      to: `${attYear}-12-31`,
+      pageSize: 500,
+    }),
+    enabled: !!id && activeTab === 'attendance' && attGranularity === 'monthly',
+  })
+
+  // Year credits (for monthly + daily subtraction)
+  const { data: yearCredits = [] } = useQuery({
+    queryKey: ['attendance-credits-profile', id, attYear],
+    queryFn: () => attendanceService.getCredits({ from: `${attYear}-01-01`, to: `${attYear}-12-31` }),
     enabled: !!id && activeTab === 'attendance',
+  })
+
+  // Departments — for the WorkDays bitmask
+  const { data: depts } = useQuery({
+    queryKey: ['departments'],
+    queryFn: () => employeeService.getDepartments(),
+    enabled: activeTab === 'attendance',
+  })
+
+  // Leave balance for the leaveHistory tab
+  const { data: leaveBalances = [] } = useQuery({
+    queryKey: ['leave-balance', id, attYear],
+    queryFn: () => leavesService.getBalance(id!, attYear),
+    enabled: !!id && activeTab === 'leaveHistory',
+  })
+
+  // Leave request history
+  const { data: leaveReqs } = useQuery({
+    queryKey: ['leave-requests-emp', id],
+    queryFn: () => leavesService.listRequests({ employeeId: id!, pageSize: 50 }),
+    enabled: !!id && activeTab === 'leaveHistory',
+  })
+
+  // مغادرة (early-leave) request history for this employee
+  const { data: earlyLeaves } = useQuery({
+    queryKey: ['early-leaves-emp', id],
+    queryFn: () => earlyLeavesService.listForEmployee(id!),
+    enabled: !!id && activeTab === 'leaveHistory',
   })
 
   const addAdjMutation = useMutation({
@@ -214,6 +304,20 @@ export function EmployeeProfilePage() {
               <Field label={t('employees.columns.department')} value={emp.department?.name} />
               <Field label={t('employees.columns.branch')} value={emp.branch?.name} />
               <Field label={t('employees.columns.jobTitle')} value={emp.jobTitle?.name} />
+              <Field label={t('employees.columns.manager')} value={emp.manager?.displayName ?? '—'} />
+              {emp.maritalStatus === 'Married' && (
+                <Field label={t('employees.columns.spouseStatus')}
+                  value={emp.isSpouseWorking ? t('employees.form.spouseWorking') : t('employees.form.spouseNotWorking')} />
+              )}
+              <Field label={t('employees.form.addressLine')} value={emp.addressLine ?? '—'} />
+              <Field label={t('employees.form.city')} value={emp.city ?? '—'} />
+              <Field label={t('employees.form.emergencyContactName')} value={emp.emergencyContactName ?? '—'} />
+              <Field label={t('employees.form.emergencyContactPhone')} value={emp.emergencyContactPhone ?? '—'} numeric />
+              <Field label={t('employees.form.bankName')} value={emp.bankName ?? '—'} />
+              <Field label={t('employees.form.bankIban')} value={emp.bankIban ?? '—'} numeric />
+              <Field label={t('employees.form.nationalIdExpiry')} value={emp.nationalIdExpiry ?? '—'} numeric />
+              <Field label={t('employees.form.passportNumber')} value={emp.passportNumber ?? '—'} numeric />
+              <Field label={t('employees.form.passportExpiry')} value={emp.passportExpiry ?? '—'} numeric />
               <Field label={t('employees.columns.sscExempt')} value={emp.isSscExempt ? t('common.yes') : t('common.no')} />
             </div>
           )}
@@ -405,65 +509,264 @@ export function EmployeeProfilePage() {
           )}
 
           {/* ── Leave History ── */}
-          {activeTab === 'leaveHistory' && (
-            <p className="text-on-surface-variant text-body-sm">{t('employees.profile.leaveHistoryNote')}</p>
-          )}
+          {activeTab === 'leaveHistory' && (() => {
+            const annual = leaveBalances.find(b => b.leaveType.code === 'ANNUAL')
+            const sick = leaveBalances.find(b => b.leaveType.code === 'SICK')
+            const fmtDays = (d: number) => {
+              const totalMin = Math.round(d * 480)
+              const h = Math.floor(totalMin / 60)
+              const m = totalMin % 60
+              return m === 0 ? `${d} ${t('common.days')}` : `${d} ${t('common.days')} (${h}h ${m}m)`
+            }
+            return (
+              <div className="space-y-5">
+                {/* Year selector */}
+                <div className="flex items-center gap-3">
+                  <label className="text-label-md text-on-surface-variant">{t('common.year')}</label>
+                  <select className="input-field w-28" value={attYear} onChange={e => setAttYear(+e.target.value)}>
+                    {[2024, 2025, 2026].map(y => <option key={y}>{y}</option>)}
+                  </select>
+                </div>
+
+                {/* Balance cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {[{ label: t('leaves.types.ANNUAL'), bal: annual, icon: 'event_available', color: 'text-primary bg-primary/10' },
+                    { label: t('leaves.types.SICK'),   bal: sick,   icon: 'medical_services', color: 'text-warning bg-warning/10' }].map((row) => (
+                    <div key={row.label} className="bg-white rounded-xl shadow-level-1 border border-outline-variant/30 p-5">
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${row.color}`}>
+                          <span className="material-symbols-outlined">{row.icon}</span>
+                        </div>
+                        <div>
+                          <p className="text-label-md text-on-surface-variant">{row.label}</p>
+                          {!row.bal && <p className="text-body-sm text-on-surface-variant">—</p>}
+                        </div>
+                      </div>
+                      {row.bal && (
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="p-2 rounded-md bg-surface-container-low">
+                            <p className="text-h3 font-bold text-on-surface numeric">{row.bal.entitledDays}</p>
+                            <p className="text-label-sm text-on-surface-variant">{t('leaves.balances.entitled')}</p>
+                          </div>
+                          <div className="p-2 rounded-md bg-error/5">
+                            <p className="text-h3 font-bold text-error numeric">{row.bal.usedDays}</p>
+                            <p className="text-label-sm text-on-surface-variant">{t('leaves.balances.used')}</p>
+                          </div>
+                          <div className="p-2 rounded-md bg-success/5">
+                            <p className="text-h3 font-bold text-success numeric">{row.bal.remainingDays}</p>
+                            <p className="text-label-sm text-on-surface-variant">{t('leaves.balances.remaining')}</p>
+                          </div>
+                        </div>
+                      )}
+                      {row.bal && (
+                        <p className="text-label-sm text-on-surface-variant mt-2 text-center">
+                          {fmtDays(row.bal.remainingDays)} {t('common.remaining')}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Request history */}
+                <div className="bg-white rounded-xl shadow-level-1 border border-outline-variant/30 overflow-hidden">
+                  <p className="px-5 py-3 text-label-md font-semibold text-on-surface border-b border-outline-variant/20">
+                    {t('leaves.title')}
+                  </p>
+                  {!leaveReqs?.items.length ? (
+                    <p className="py-10 text-center text-on-surface-variant text-body-sm">{t('leaves.noRequests')}</p>
+                  ) : (
+                    <table className="w-full text-body-sm">
+                      <thead>
+                        <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                          {['type','dates','days','status'].map(h => (
+                            <th key={h} className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t(`leaves.columns.${h}`)}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/20">
+                        {leaveReqs.items.map(lr => (
+                          <tr key={lr.id} className="hover:bg-surface-container/40 transition-colors">
+                            <td className="px-4 py-3 text-center text-on-surface">{lr.leaveType.name}</td>
+                            <td className="px-4 py-3 text-center text-on-surface-variant numeric" dir="ltr">{lr.startDate} → {lr.endDate}</td>
+                            <td className="px-4 py-3 text-center numeric font-semibold text-on-surface">{lr.daysRequested}</td>
+                            <td className="px-4 py-3 text-center">
+                              <span className={`px-2.5 py-1 rounded-full text-label-sm font-medium ${
+                                lr.status === 'Approved' ? 'bg-success/10 text-success'
+                                : lr.status === 'Rejected' ? 'bg-error/10 text-error'
+                                : 'bg-warning/10 text-warning'
+                              }`}>
+                                {t(`leaves.statuses.${lr.status}`)}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                {/* Early-leave (مغادرة) history */}
+                <div className="bg-white rounded-xl shadow-level-1 border border-outline-variant/30 overflow-hidden">
+                  <p className="px-5 py-3 text-label-md font-semibold text-on-surface border-b border-outline-variant/20">
+                    {t('earlyLeaves.title')}
+                  </p>
+                  {!earlyLeaves?.length ? (
+                    <p className="py-10 text-center text-on-surface-variant text-body-sm">{t('earlyLeaves.noRequests')}</p>
+                  ) : (
+                    <table className="w-full text-body-sm">
+                      <thead>
+                        <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                          {['date','time','minutes','reason','status'].map(h => (
+                            <th key={h} className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t(`earlyLeaves.columns.${h}`)}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/20">
+                        {earlyLeaves.map((er: EarlyLeaveRequest) => {
+                          const fmtTime = (s: string) => s?.slice(0, 5)
+                          const statusCls =
+                            er.status === 'Approved' ? 'bg-success/10 text-success'
+                            : er.status === 'Rejected' ? 'bg-error/10 text-error'
+                            : er.status === 'PendingHr' ? 'bg-warning/10 text-warning'
+                            : 'bg-primary/10 text-primary'
+                          return (
+                            <tr key={er.id} className="hover:bg-surface-container/40 transition-colors">
+                              <td className="px-4 py-3 text-center text-on-surface-variant numeric" dir="ltr">{er.date}</td>
+                              <td className="px-4 py-3 text-center text-on-surface-variant numeric" dir="ltr">{fmtTime(er.startTime)} → {fmtTime(er.endTime)}</td>
+                              <td className="px-4 py-3 text-center numeric font-semibold text-on-surface">{er.minutes}</td>
+                              <td className="px-4 py-3 text-center text-on-surface-variant">{er.reason ?? '—'}</td>
+                              <td className="px-4 py-3 text-center">
+                                <span className={`px-2.5 py-1 rounded-full text-label-sm font-medium ${statusCls}`}>
+                                  {t(`earlyLeaves.statuses.${er.status}`)}
+                                </span>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            )
+          })()}
 
           {/* ── Attendance ── */}
           {activeTab === 'attendance' && (
             <div className="space-y-4">
-              {/* Month / Year filter */}
-              <div className="flex items-center gap-3">
-                <select className="input-field w-36" value={attMonth} onChange={e => setAttMonth(+e.target.value)}>
-                  {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => (
-                    <option key={m} value={m}>
-                      {new Date(2000, m - 1).toLocaleString('en', { month: 'long' })}
-                    </option>
+              {/* Granularity + filters */}
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="inline-flex rounded-full bg-surface-container-low p-1 gap-1">
+                  {(['daily', 'monthly'] as const).map(g => (
+                    <button
+                      key={g}
+                      onClick={() => setAttGranularity(g)}
+                      className={`px-4 py-1 rounded-full text-label-md font-medium transition-colors ${
+                        attGranularity === g ? 'bg-white text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {t(`attendance.granularity.${g}`)}
+                    </button>
                   ))}
-                </select>
+                </div>
+                {attGranularity === 'daily' && (
+                  <select className="input-field w-36" value={attMonth} onChange={e => setAttMonth(+e.target.value)}>
+                    {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => (
+                      <option key={m} value={m}>
+                        {new Date(2000, m - 1).toLocaleString('en', { month: 'long' })}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <select className="input-field w-28" value={attYear} onChange={e => setAttYear(+e.target.value)}>
                   {[2024, 2025, 2026].map(y => <option key={y}>{y}</option>)}
                 </select>
-                <span className="text-label-sm text-on-surface-variant">
-                  {attData ? `${attData.total} ${t('attendance.records')}` : ''}
-                </span>
               </div>
 
-              {/* Summary stats */}
-              {attData && attData.items.length > 0 && (() => {
-                const items = attData.items
-                // Missing = late arrival + early departure (time lost from work)
-                // Extra   = early arrival + overtime (time given beyond schedule)
-                const totalMissing = items.reduce((s, r) => s + Math.max(0, r.lateMinutes ?? 0) + Math.max(0, -(r.checkOutLateMinutes ?? 0)), 0)
-                const totalExtra   = items.reduce((s, r) => s + Math.max(0, -(r.lateMinutes ?? 0)) + Math.max(0, r.checkOutLateMinutes ?? 0), 0)
-                const net = totalExtra - totalMissing
-                const netColor = net > 0 ? 'text-success' : net < 0 ? 'text-error' : 'text-on-surface'
-                const netBg    = net > 0 ? 'bg-success/5 border-success/20' : net < 0 ? 'bg-error/5 border-error/20' : 'bg-surface-container-low border-outline-variant/20'
+              {attGranularity === 'monthly' && (() => {
+                if (yearAttLoading) return <div className="py-10 flex justify-center"><LoadingSpinner /></div>
+                const items = yearAttData?.items ?? []
+                // Department bitmask
+                const dept = depts?.find(d => d.id === emp?.department?.id)
+                const bits = dept?.workDays ?? 31
+                // Credits map: date → minutes credited that day
+                const creditByDate = new Map<string, number>()
+                for (const c of yearCredits) creditByDate.set(c.date, (creditByDate.get(c.date) ?? 0) + c.minutes)
+                const effective = (r: { date: string; lateMinutes?: number | null; checkOutLateMinutes?: number | null }) =>
+                  Math.max(0, computeMissingMin(r) - (creditByDate.get(r.date) ?? 0))
+
+                // Aggregate per month
+                const byMonth = new Map<number, { days: number; missing: number; lateDays: number }>()
+                for (let m = 1; m <= 12; m++) byMonth.set(m, { days: 0, missing: 0, lateDays: 0 })
+                for (const r of items) {
+                  const m = Number(r.date.slice(5, 7))
+                  const slot = byMonth.get(m)!
+                  const eff = effective(r)
+                  slot.days++
+                  slot.missing += eff
+                  if (eff > DAILY_GRACE_MIN) slot.lateDays++
+                }
+
                 return (
-                  <div className="grid grid-cols-4 gap-3">
-                    <div className="bg-surface-container-low rounded-xl p-4 text-center border border-outline-variant/20">
-                      <p className="text-h3 font-bold text-on-surface numeric">{items.length}</p>
-                      <p className="text-xs text-on-surface-variant mt-0.5">{t('attendance.summary.checkedIn')}</p>
+                  <>
+                    {/* Status legend */}
+                    <div className="bg-white rounded-xl shadow-level-1 border border-outline-variant/30 p-3 flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-label-md text-on-surface-variant me-1">{t('attendance.legend.title')}</span>
+                        {(['present','withinGrace','late','exceeded','lateAndExceeded'] as MonthlyKind[]).map(k => (
+                          <span key={k} title={t(`attendance.pillDesc.${k}`)} className={`px-2.5 py-1 rounded-full text-label-sm cursor-help ${MONTHLY_KIND_COLOR[k]}`}>
+                            {t(MONTHLY_KIND_KEY[k])}
+                          </span>
+                        ))}
+                      </div>
+                      <span className="text-label-sm text-on-surface-variant">{t('attendance.legend.limitNote')}</span>
                     </div>
-                    <div className="bg-error/5 rounded-xl p-4 text-center border border-error/20">
-                      <p className="text-h3 font-bold text-error numeric">{totalMissing}<span className="text-xs font-normal ms-1">min</span></p>
-                      <p className="text-xs text-on-surface-variant mt-0.5">{t('attendance.summary.missingMinutes')}</p>
+
+                    <div className="overflow-x-auto rounded-xl border border-outline-variant/30">
+                      <table className="w-full text-body-sm">
+                        <thead>
+                          <tr className="bg-surface-container-low border-b border-outline-variant/30">
+                            {[t('common.month'), t('attendance.summary.checkedIn'), t('attendance.columns.missingMin'), t('attendance.columns.lateDays'), t('attendance.columns.monthStatus')].map(h => (
+                              <th key={h} className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-outline-variant/20">
+                          {[...byMonth.entries()].map(([m, agg]) => {
+                            const monthName = new Date(2000, m - 1).toLocaleString('en', { month: 'long' })
+                            if (agg.days === 0) return (
+                              <tr key={m} className="hover:bg-surface-container/40 transition-colors">
+                                <td className="px-4 py-3 text-center text-on-surface font-medium">{monthName}</td>
+                                <td className="px-4 py-3 text-center text-on-surface-variant numeric" colSpan={4}>—</td>
+                              </tr>
+                            )
+                            const monthlyLimit = DAILY_GRACE_MIN * workingDaysInMonth(attYear, m - 1, bits)
+                            const kind = classifyMonthly(agg.missing, agg.lateDays, monthlyLimit)
+                            const missingCls = agg.missing === 0 ? 'text-success' : agg.missing > monthlyLimit ? 'text-error' : 'text-warning'
+                            return (
+                              <tr key={m} className="hover:bg-surface-container/40 transition-colors">
+                                <td className="px-4 py-3 text-center text-on-surface font-medium">{monthName}</td>
+                                <td className="px-4 py-3 text-center numeric text-on-surface">{agg.days}</td>
+                                <td className={`px-4 py-3 text-center numeric font-semibold ${missingCls}`}>{agg.missing} {t('attendance.adj.minutes')}</td>
+                                <td className={`px-4 py-3 text-center numeric font-semibold ${agg.lateDays > 0 ? 'text-warning' : 'text-on-surface-variant'}`}>
+                                  {agg.lateDays > 0 ? `${agg.lateDays} ${t('common.days')}` : '—'}
+                                </td>
+                                <td className="px-4 py-3 text-center">
+                                  <span className={`px-2.5 py-1 rounded-full text-label-sm font-medium ${MONTHLY_KIND_COLOR[kind]}`}>
+                                    {t(MONTHLY_KIND_KEY[kind])}
+                                  </span>
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
                     </div>
-                    <div className="bg-success/5 rounded-xl p-4 text-center border border-success/20">
-                      <p className="text-h3 font-bold text-success numeric">{totalExtra}<span className="text-xs font-normal ms-1">min</span></p>
-                      <p className="text-xs text-on-surface-variant mt-0.5">{t('attendance.summary.extraMinutes')}</p>
-                    </div>
-                    <div className={`rounded-xl p-4 text-center border ${netBg}`}>
-                      <p className={`text-h3 font-bold numeric ${netColor}`}>
-                        {net > 0 ? '+' : ''}{net}<span className="text-xs font-normal ms-1">min</span>
-                      </p>
-                      <p className="text-xs text-on-surface-variant mt-0.5">{t('attendance.summary.net')}</p>
-                    </div>
-                  </div>
+                  </>
                 )
               })()}
 
-              {attLoading ? (
+              {attGranularity === 'daily' && (attLoading ? (
                 <div className="py-10 flex justify-center"><LoadingSpinner /></div>
               ) : !attData?.items.length ? (
                 <div className="py-10 text-center text-on-surface-variant text-body-sm">
@@ -475,12 +778,10 @@ export function EmployeeProfilePage() {
                   <table className="w-full text-body-sm">
                     <thead>
                       <tr className="bg-surface-container-low border-b border-outline-variant/30">
-                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.date')}</th>
-                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.checkIn')}</th>
-                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.checkOut')}</th>
-                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.duration')}</th>
-                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.checkInStatus')}</th>
-                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.checkOutStatus')}</th>
+                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.columns.date')}</th>
+                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.columns.checkIn')}</th>
+                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.columns.checkOut')}</th>
+                        <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.columns.missingMin')}</th>
                         <th className="py-3 px-4 text-center text-label-sm text-on-surface-variant font-semibold uppercase">{t('attendance.status')}</th>
                       </tr>
                     </thead>
@@ -488,67 +789,25 @@ export function EmployeeProfilePage() {
                       {attData.items.map(rec => {
                         const inTime = rec.checkInAt ? new Date(rec.checkInAt) : null
                         const outTime = rec.checkOutAt ? new Date(rec.checkOutAt) : null
-                        const durMin = inTime && outTime ? Math.round((outTime.getTime() - inTime.getTime()) / 60000) : null
-                        const durStr = durMin ? `${Math.floor(durMin / 60)}h ${durMin % 60}m` : '—'
-                        const fmt = (d: Date) => d.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })
+                        const fmt = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
                         const dateStr = new Date(rec.date).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' })
-                        const lm = rec.lateMinutes ?? null
+                        const credit = yearCredits.filter(c => c.date === rec.date && c.employeeId === id).reduce((s, c) => s + c.minutes, 0)
+                        const eff = Math.max(0, computeMissingMin(rec) - credit)
+                        const missingCls = eff < DAILY_GRACE_MIN ? 'text-success' : eff === DAILY_GRACE_MIN ? 'text-warning' : 'text-error'
+                        const pillCls = eff > DAILY_GRACE_MIN ? 'bg-red-100 text-red-700'
+                                      : eff > 0 ? 'bg-yellow-100 text-yellow-800'
+                                      : 'bg-green-100 text-green-700'
+                        const pillKey = eff > DAILY_GRACE_MIN ? 'attendance.pill.lateDaily'
+                                      : eff > 0 ? 'attendance.pill.withinGrace'
+                                      : 'attendance.pill.present'
                         return (
                           <tr key={rec.id} className="hover:bg-surface-container/40 transition-colors">
-                            <td className="px-4 py-3 text-center text-on-surface font-medium">{dateStr}</td>
-                            <td className="px-4 py-3 text-center numeric text-success">{inTime ? fmt(inTime) : '—'}</td>
-                            <td className="px-4 py-3 text-center numeric text-error">{outTime ? fmt(outTime) : '—'}</td>
-                            <td className="px-4 py-3 text-center numeric text-on-surface-variant">{durStr}</td>
-                            <td className="px-4 py-3 text-center numeric">
-                              {lm === null ? (
-                                <span className="text-on-surface-variant">—</span>
-                              ) : lm > 0 ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-error">
-                                  <span className="material-symbols-outlined text-sm">schedule</span>+{lm} {t('attendance.minLate')}
-                                </span>
-                              ) : lm < 0 ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
-                                  <span className="material-symbols-outlined text-sm">schedule</span>{lm} {t('attendance.minEarly')}
-                                </span>
-                              ) : (
-                                <span className="text-xs text-on-surface-variant">{t('attendance.onTime')}</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-center numeric">
-                              {(() => {
-                                const co = rec.checkOutLateMinutes ?? null
-                                if (co === null) return <span className="text-on-surface-variant">—</span>
-                                if (co < 0) return (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-error">
-                                    <span className="material-symbols-outlined text-sm">logout</span>{Math.abs(co)} {t('attendance.minEarlyDeparture')}
-                                  </span>
-                                )
-                                if (co > 0) return (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
-                                    <span className="material-symbols-outlined text-sm">login</span>+{co} {t('attendance.minOvertime')}
-                                  </span>
-                                )
-                                return <span className="text-xs text-on-surface-variant">{t('attendance.onTime')}</span>
-                              })()}
-                            </td>
+                            <td className="px-4 py-3 text-center text-on-surface font-medium" dir="ltr">{dateStr}</td>
+                            <td className="px-4 py-3 text-center numeric text-on-surface" dir="ltr">{inTime ? fmt(inTime) : '—'}</td>
+                            <td className="px-4 py-3 text-center numeric text-on-surface" dir="ltr">{outTime ? fmt(outTime) : '—'}</td>
+                            <td className={`px-4 py-3 text-center numeric font-semibold ${missingCls}`}>{eff} {t('attendance.adj.minutes')}</td>
                             <td className="px-4 py-3 text-center">
-                              {rec.isWithinGeo ? (
-                                <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-success/10 text-success">
-                                  <span className="material-symbols-outlined text-xs">location_on</span>
-                                  {t('attendance.withinGeo')}
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-warning/10 text-warning">
-                                  <span className="material-symbols-outlined text-xs">location_off</span>
-                                  {t('attendance.outsideGeo')}
-                                </span>
-                              )}
-                              {rec.mockGpsFlag && (
-                                <span className="ms-1 inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-error/10 text-error">
-                                  <span className="material-symbols-outlined text-xs">warning</span>
-                                  Mock GPS
-                                </span>
-                              )}
+                              <span className={`px-2.5 py-1 rounded-full text-label-sm font-medium ${pillCls}`}>{t(pillKey)}</span>
                             </td>
                           </tr>
                         )
@@ -556,7 +815,7 @@ export function EmployeeProfilePage() {
                     </tbody>
                   </table>
                 </div>
-              )}
+              ))}
             </div>
           )}
 

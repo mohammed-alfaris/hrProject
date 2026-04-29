@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Localization;
 using PulseHr.Api.Localization;
+using PulseHr.Api.Middleware;
 using PulseHr.Api.Resources;
 using PulseHr.Application.Attendance.Services;
 using PulseHr.Domain.Entities;
@@ -19,6 +20,9 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
 {
     public record CheckInRequest(double Lat, double Lng, string? DeviceId, string? IpAddress);
     public record CheckOutRequest(double Lat, double Lng);
+
+    private static int MinutesBetween(TimeOnly later, TimeOnly earlier) =>
+        (later.Hour * 60 + later.Minute) - (earlier.Hour * 60 + earlier.Minute);
 
     [HttpPost("check-in")]
     public async Task<IActionResult> CheckIn([FromBody] CheckInRequest req)
@@ -65,7 +69,7 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
         {
             var jordanTime = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(3));
             var checkInTime = TimeOnly.FromTimeSpan(jordanTime.TimeOfDay);
-            lateMinutes = (int)(checkInTime - workStart).TotalMinutes;
+            lateMinutes = MinutesBetween(checkInTime, workStart);
         }
 
         var record = new AttendanceRecord
@@ -111,7 +115,7 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
         {
             var jordanTime = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(3));
             var checkOutTime = TimeOnly.FromTimeSpan(jordanTime.TimeOfDay);
-            record.CheckOutLateMinutes = (int)(checkOutTime - workEnd).TotalMinutes;
+            record.CheckOutLateMinutes = MinutesBetween(checkOutTime, workEnd);
         }
 
         await db.SaveChangesAsync();
@@ -154,5 +158,36 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
         });
 
         return Ok(new { total, page, pageSize, items });
+    }
+
+    /// <summary>
+    /// Returns attendance credits (minutes already addressed via daily salary or leave deductions)
+    /// in the given date range. Used by the monthly attendance view to subtract from cumulative
+    /// missing minutes per employee.
+    /// </summary>
+    [HttpGet("credits")]
+    public async Task<IActionResult> ListCredits([FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
+    {
+        var q = db.AttendanceCredits.AsQueryable();
+        if (from.HasValue) q = q.Where(c => c.Date >= from);
+        if (to.HasValue) q = q.Where(c => c.Date <= to);
+        var rows = await q.Select(c => new { c.EmployeeId, c.Date, c.Minutes, c.Mode }).ToListAsync();
+        return Ok(rows);
+    }
+
+    /// <summary>
+    /// Self-service: list the current user's own attendance records.
+    /// Mobile app endpoint — derives EmployeeId from JWT, no admin role required.
+    /// </summary>
+    [HttpGet("me")]
+    public async Task<IActionResult> ListMine(
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 100)
+    {
+        var employeeId = await User.GetEmployeeIdAsync(db);
+        if (employeeId == null) return Forbid();
+        return await List(employeeId, from, to, mockGpsOnly: null, page, pageSize);
     }
 }

@@ -1,0 +1,48 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/api_client.dart';
+
+class EarlyLeaveRepository {
+  final Dio _dio;
+  EarlyLeaveRepository(this._dio);
+
+  Future<List<Map<String, dynamic>>> mine() async {
+    final r = await _dio.get('/early-leaves/me');
+    return (r.data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<List<Map<String, dynamic>>> pendingForMe() async {
+    final r = await _dio.get('/early-leaves/pending-for-me');
+    return (r.data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> submit({
+    required String date,         // 'yyyy-MM-dd'
+    required String startTime,    // 'HH:mm:ss'
+    required String endTime,      // 'HH:mm:ss'
+    String? reason,
+  }) async {
+    final r = await _dio.post('/early-leaves/requests', data: {
+      'date': date,
+      'startTime': startTime,
+      'endTime': endTime,
+      if (reason != null && reason.isNotEmpty) 'reason': reason,
+    });
+    return (r.data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> approve(String id) async {
+    final r = await _dio.put('/early-leaves/requests/$id/approve');
+    return (r.data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> reject(String id, {String? note}) async {
+    final r = await _dio.put('/early-leaves/requests/$id/reject', data: {if (note != null) 'note': note});
+    return (r.data as Map).cast<String, dynamic>();
+  }
+}
+
+final earlyLeaveRepoProvider = Provider<EarlyLeaveRepository>((ref) => EarlyLeaveRepository(ref.watch(dioProvider)));
+
+final earlyLeaveMineProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => ref.watch(earlyLeaveRepoProvider).mine());
+final earlyLeavePendingProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => ref.watch(earlyLeaveRepoProvider).pendingForMe());

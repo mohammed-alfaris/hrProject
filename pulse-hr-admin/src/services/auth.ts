@@ -15,4 +15,13 @@ export const authService = {
 
   logout: (refreshToken: string) =>
     api.post('/auth/logout', { refreshToken }),
+
+  forgotPassword: (username: string) =>
+    api.post<{ sent: boolean; devToken?: string }>('/auth/forgot-password', { username }).then(r => r.data),
+
+  resetPassword: (token: string, newPassword: string) =>
+    api.post('/auth/reset-password', { token, newPassword }),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api.post('/auth/change-password', { currentPassword, newPassword }),
 }

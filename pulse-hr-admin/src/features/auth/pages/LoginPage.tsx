@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../../store/authStore'
 import { authService } from '../../../services/auth'
@@ -106,9 +106,9 @@ export function LoginPage() {
               )}
             </button>
             <p className="text-center text-body-sm text-on-surface-variant">
-              <span className="text-primary-container cursor-pointer hover:underline">
+              <Link to="/forgot-password" className="text-primary-container cursor-pointer hover:underline">
                 {t('auth.forgotPassword')}
-              </span>
+              </Link>
             </p>
           </form>
         </div>

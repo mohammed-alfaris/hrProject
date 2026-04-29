@@ -5,6 +5,9 @@ import { useUiStore } from './store/uiStore'
 import i18n from './i18n'
 import { AppShell } from './components/layout/AppShell'
 import { LoginPage } from './features/auth/pages/LoginPage'
+import { ForgotPasswordPage } from './features/auth/pages/ForgotPasswordPage'
+import { ResetPasswordPage } from './features/auth/pages/ResetPasswordPage'
+import { NoAdminAccessPage } from './features/auth/pages/NoAdminAccessPage'
 import { DashboardPage } from './features/dashboard/pages/DashboardPage'
 import { EmployeeDirectoryPage } from './features/employees/pages/EmployeeDirectoryPage'
 import { EmployeeProfilePage } from './features/employees/pages/EmployeeProfilePage'
@@ -17,10 +20,30 @@ import { SocialSecurityPage } from './features/ssc/pages/SocialSecurityPage'
 import { TaxSettingsPage } from './features/taxSettings/pages/TaxSettingsPage'
 import { ReportsPage } from './features/reports/pages/ReportsPage'
 import { DepartmentsPage } from './features/departments/pages/DepartmentsPage'
+import { UsersPage } from './features/users/pages/UsersPage'
+
+// Roles allowed into the admin web at all. Employees + Managers don't have admin access here —
+// they use the mobile app. They land on /no-admin-access after logging in.
+const ADMIN_WEB_ROLES = ['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin'] as const
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuthStore()
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />
+  const { isAuthenticated, user } = useAuthStore()
+  if (!isAuthenticated) return <Navigate to="/login" replace />
+  if (!user || !(ADMIN_WEB_ROLES as readonly string[]).includes(user.role)) {
+    return <Navigate to="/no-admin-access" replace />
+  }
+  return <>{children}</>
+}
+
+/**
+ * Restricts a route to a set of roles. Logged-in users without one of the allowed roles
+ * are redirected to the dashboard. Unauthenticated users go to /login.
+ */
+function RoleRoute({ allow, children }: { allow: Array<'SuperAdmin' | 'HRAdmin' | 'Manager' | 'Employee' | 'ReadOnlyAdmin'>; children: React.ReactNode }) {
+  const { isAuthenticated, user } = useAuthStore()
+  if (!isAuthenticated) return <Navigate to="/login" replace />
+  if (!user || !allow.includes(user.role)) return <Navigate to="/" replace />
+  return <>{children}</>
 }
 
 export default function App() {
@@ -36,6 +59,9 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/no-admin-access" element={<NoAdminAccessPage />} />
         <Route
           path="/"
           element={
@@ -44,19 +70,25 @@ export default function App() {
             </ProtectedRoute>
           }
         >
+          {/*
+            ReadOnlyAdmin is in every "allow" list — they can browse every admin page.
+            The API enforces read-only at the controller level, so any mutation they trigger
+            (e.g. via an action button that slipped through) returns 403.
+          */}
           <Route index element={<DashboardPage />} />
           <Route path="employees" element={<EmployeeDirectoryPage />} />
-          <Route path="employees/new" element={<EmployeeFormPage />} />
+          <Route path="employees/new" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin']}><EmployeeFormPage /></RoleRoute>} />
           <Route path="employees/:id" element={<EmployeeProfilePage />} />
-          <Route path="employees/:id/edit" element={<EmployeeFormPage />} />
+          <Route path="employees/:id/edit" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin']}><EmployeeFormPage /></RoleRoute>} />
           <Route path="employees/:id/payslips" element={<EmployeePayslipsPage />} />
-          <Route path="payroll" element={<PayrollProcessingPage />} />
-          <Route path="leaves" element={<LeaveManagementPage />} />
-          <Route path="attendance" element={<AttendanceLogsPage />} />
-          <Route path="ssc" element={<SocialSecurityPage />} />
-          <Route path="tax-settings" element={<TaxSettingsPage />} />
-          <Route path="reports" element={<ReportsPage />} />
-          <Route path="departments" element={<DepartmentsPage />} />
+          <Route path="payroll" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><PayrollProcessingPage /></RoleRoute>} />
+          <Route path="leaves" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin', 'Manager']}><LeaveManagementPage /></RoleRoute>} />
+          <Route path="attendance" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin', 'Manager']}><AttendanceLogsPage /></RoleRoute>} />
+          <Route path="ssc" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><SocialSecurityPage /></RoleRoute>} />
+          <Route path="tax-settings" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><TaxSettingsPage /></RoleRoute>} />
+          <Route path="reports" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><ReportsPage /></RoleRoute>} />
+          <Route path="departments" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><DepartmentsPage /></RoleRoute>} />
+          <Route path="users" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><UsersPage /></RoleRoute>} />
           <Route path="settings" element={<DashboardPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

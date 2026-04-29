@@ -11,8 +11,11 @@
     "taxSettings": "إعدادات الضريبة",
     "reports": "التقارير",
     "departments": "الأقسام",
+    "users": "المستخدمون",
     "settings": "الإعدادات",
-    "logout": "تسجيل الخروج"
+    "logout": "تسجيل الخروج",
+    "collapse": "طي الشريط الجانبي",
+    "expand": "توسيع الشريط الجانبي"
   },
   "auth": {
     "login": "تسجيل الدخول",
@@ -22,7 +25,67 @@
     "password": "كلمة المرور",
     "signingIn": "جارٍ تسجيل الدخول...",
     "forgotPassword": "نسيت كلمة المرور؟",
-    "invalidCredentials": "اسم المستخدم أو كلمة المرور غير صحيحة"
+    "invalidCredentials": "اسم المستخدم أو كلمة المرور غير صحيحة",
+    "forgotTitle": "إعادة تعيين كلمة المرور",
+    "forgotSubtitle": "أدخل اسم المستخدم وسنرسل لك رابط إعادة التعيين",
+    "forgotSent": "إذا كان الحساب موجوداً، فسيتم إرسال رابط إعادة التعيين قريباً.",
+    "sendResetLink": "إرسال رابط إعادة التعيين",
+    "backToLogin": "← العودة إلى تسجيل الدخول",
+    "resetTitle": "تعيين كلمة مرور جديدة",
+    "resetSubtitle": "أدخل الرمز الذي استلمته وكلمة المرور الجديدة",
+    "resetToken": "رمز إعادة التعيين",
+    "newPassword": "كلمة المرور الجديدة",
+    "confirmPassword": "تأكيد كلمة المرور",
+    "resetPassword": "إعادة تعيين كلمة المرور",
+    "passwordsDontMatch": "كلمتا المرور غير متطابقتين",
+    "resetNowLink": "إعادة التعيين الآن →"
+  },
+  "users": {
+    "title": "إدارة المستخدمين",
+    "subtitle": "إنشاء حسابات تسجيل الدخول وإدارة الصلاحيات",
+    "addUser": "إضافة مستخدم",
+    "username": "اسم المستخدم",
+    "email": "البريد الإلكتروني",
+    "password": "كلمة المرور",
+    "role": "الدور",
+    "linkedEmployee": "الموظف المرتبط",
+    "noLinkedEmployee": "بدون ارتباط",
+    "status": "الحالة",
+    "lastLogin": "آخر تسجيل دخول",
+    "active": "نشط",
+    "inactive": "غير نشط",
+    "locked": "مقفل",
+    "activeAccount": "حساب نشط",
+    "allRoles": "جميع الأدوار",
+    "searchPlaceholder": "بحث بالاسم أو البريد الإلكتروني...",
+    "empty": "لا يوجد مستخدمون",
+    "resetPassword": "إعادة تعيين كلمة المرور",
+    "newPassword": "كلمة المرور الجديدة",
+    "unlock": "إلغاء القفل",
+    "deactivate": "تعطيل",
+    "confirmDeactivate": "تعطيل هذا المستخدم؟ سيتم إنهاء جميع جلساته.",
+    "passwordPolicy": "8 أحرف على الأقل، تتضمن أحرفاً كبيرة وصغيرة وأرقاماً.",
+    "created": "تم إنشاء المستخدم",
+    "updated": "تم تحديث المستخدم",
+    "passwordReset": "تم تغيير كلمة المرور",
+    "unlocked": "تم إلغاء قفل الحساب",
+    "deactivated": "تم تعطيل الحساب",
+    "roles": {
+      "SuperAdmin": "مدير عام",
+      "HRAdmin": "مدير موارد بشرية",
+      "Manager": "مدير",
+      "Employee": "موظف",
+      "ReadOnlyAdmin": "مشرف (قراءة فقط)"
+    }
+  },
+  "noAdmin": {
+    "title": "هذه البوابة للإدارة فقط",
+    "subtitle": "مرحباً {{name}} — لاستخدام الميزات الخاصة بك يرجى استخدام تطبيق الجوال.",
+    "what": "من تطبيق PulseHR على هاتفك يمكنك:",
+    "bullet1": "تسجيل الحضور والانصراف",
+    "bullet2": "تقديم طلبات الإجازة والمغادرة",
+    "bullet3": "عرض رصيد الإجازات وكشف الراتب",
+    "bullet4": "تحديث معلوماتك الشخصية"
   },
   "dashboard": {
     "title": "نظرة عامة",
@@ -37,6 +100,10 @@
     "export": "تصدير",
     "aboveTarget": "أعلى من الهدف",
     "requiresAttention": "يحتاج مراجعة",
+    "noPendingRequests": "لا توجد طلبات معلّقة",
+    "active": "نشط",
+    "attendanceRealtime": "محدّث مباشرة من الحضور",
+    "onLeaveCount": "{{count}} في إجازة",
     "pendingProcessing": "قيد المعالجة",
     "thisMonth": "هذا الشهر",
     "headcountByDept": "توزيع الموظفين على الأقسام",
@@ -67,6 +134,8 @@
       "department": "القسم",
       "branch": "الفرع",
       "jobTitle": "المسمى الوظيفي",
+      "manager": "المدير المباشر",
+      "spouseStatus": "حالة عمل الزوج/الزوجة",
       "sscExempt": "معفى من الضمان الاجتماعي",
       "contract": "العقد",
       "type": "النوع",
@@ -121,6 +190,20 @@
       "department": "القسم",
       "jobTitle": "المسمى الوظيفي",
       "branch": "الفرع",
+      "manager": "المدير المباشر",
+      "managerOptional": "بدون مدير",
+      "spouseStatus": "حالة عمل الزوج/الزوجة",
+      "spouseWorking": "يعمل (إعفاء فردي 9,000)",
+      "spouseNotWorking": "لا يعمل (إعفاء عائلي 18,000)",
+      "addressLine": "العنوان",
+      "city": "المدينة",
+      "emergencyContactName": "جهة اتصال للطوارئ",
+      "emergencyContactPhone": "هاتف جهة الطوارئ",
+      "bankName": "اسم البنك",
+      "bankIban": "رقم الحساب IBAN",
+      "nationalIdExpiry": "انتهاء الرقم الوطني",
+      "passportNumber": "رقم جواز السفر",
+      "passportExpiry": "انتهاء جواز السفر",
       "hireDate": "تاريخ التعيين",
       "contractType": "نوع العقد",
       "contractEndDate": "تاريخ انتهاء العقد",
@@ -263,6 +346,8 @@
     },
     "statuses": {
       "Pending": "معلّق",
+      "PendingManager": "بانتظار المدير",
+      "PendingHr": "بانتظار الإدارة",
       "Approved": "موافق عليه",
       "Rejected": "مرفوض",
       "Cancelled": "ملغى"
@@ -285,6 +370,23 @@
       "rejectionPlaceholder": "يرجى إدخال سبب الرفض..."
     }
   },
+  "earlyLeaves": {
+    "title": "المغادرات",
+    "noRequests": "لا توجد طلبات مغادرة",
+    "columns": {
+      "date": "التاريخ",
+      "time": "الوقت",
+      "minutes": "الدقائق",
+      "reason": "السبب",
+      "status": "الحالة"
+    },
+    "statuses": {
+      "PendingManager": "بانتظار المدير",
+      "PendingHr": "بانتظار الموارد البشرية",
+      "Approved": "موافق عليه",
+      "Rejected": "مرفوض"
+    }
+  },
   "attendance": {
     "title": "سجلات الحضور",
     "subtitle": "عرض ومراقبة حضور الموظفين",
@@ -292,7 +394,13 @@
     "filter": {
       "from": "من",
       "to": "إلى",
-      "mockGpsOnly": "GPS وهمي فقط"
+      "mockGpsOnly": "GPS وهمي فقط",
+      "department": "القسم",
+      "allDepts": "كل الأقسام",
+      "date": "التاريخ",
+      "period": "الفترة",
+      "month": "الشهر",
+      "year": "السنة"
     },
     "summary": {
       "checkedIn": "أيام الحضور",
@@ -304,6 +412,7 @@
       "totalEarly": "إجمالي التبكير (دقيقة)",
       "missingMinutes": "الدقائق الناقصة",
       "extraMinutes": "الدقائق الإضافية",
+      "netMinutes": "صافي الدقائق",
       "net": "الصافي (الإضافية − الناقصة)",
       "earlyDeparture": "مغادرة مبكرة",
       "overtime": "وقت إضافي"
@@ -315,13 +424,106 @@
       "checkOut": "وقت الانصراف",
       "hours": "ساعات العمل",
       "branch": "الفرع",
-      "gpsStatus": "حالة GPS"
+      "gpsStatus": "حالة GPS",
+      "department": "القسم",
+      "missingMin": "عدد دقائق التأخير",
+      "lateDays": "عدد مرات التأخير (أكثر من 5 د)",
+      "prevMonth": "نتيجة الشهر السابق",
+      "monthStatus": "نتيجة الشهر الحالي"
     },
     "gpsStatuses": {
       "WithinGeo": "داخل النطاق الجغرافي",
       "OutsideGeo": "خارج النطاق الجغرافي",
       "MockGps": "تم اكتشاف GPS وهمي"
     },
+    "tabs": {
+      "logs": "السجلات",
+      "missingRanking": "ترتيب الدقائق الناقصة",
+      "extraRanking": "ترتيب الدقائق الإضافية",
+      "netRanking": "ترتيب الصافي"
+    },
+    "tabs2": {
+      "all": "كل الموظفين",
+      "late": "المتأخرون",
+      "onLeave": "في إجازة"
+    },
+    "kpi": {
+      "totalMissing": "إجمالي الدقائق الناقصة",
+      "totalMissingSub": "مجموع كل الموظفين",
+      "totalMissingSubMonthly": "السقف الشهري: {{limit}} دقيقة (5 × أيام العمل)",
+      "daysPresent": "أيام الحضور",
+      "daysPresentSub": "موظفون سجّلوا الدخول",
+      "late": "المتأخرون",
+      "lateSub": "متأخر أكثر من {{limit}} دقيقة",
+      "lateSubMonthly": "تخطّى {{limit}} دقيقة أو {{minDays}} أيام تأخير",
+      "absent": "الغائبون",
+      "absentSub": "بدون حضور وليسوا في إجازة"
+    },
+    "pill": {
+      "present": "ملتزم",
+      "withinGrace": "ملتزم ضمن فترة السماح",
+      "lateDaily": "متأخر",
+      "late": "متأخر",
+      "exceeded": "متجاوز",
+      "lateAndExceeded": "متأخر ومتجاوز",
+      "absent": "غائب",
+      "onLeave": "في إجازة"
+    },
+    "pillDesc": {
+      "present": "لا توجد دقائق تأخير هذا الشهر",
+      "withinGrace": "تأخير بسيط ضمن فترة السماح (5 د/يوم)، ≤ 6 أيام و≤ السقف الشهري",
+      "late": "أكثر من 6 أيام تأخير، الإجمالي ضمن السقف الشهري",
+      "exceeded": "تجاوز السقف الشهري (5 × أيام العمل) مع ≤ 6 أيام تأخير",
+      "lateAndExceeded": "أكثر من 6 أيام تأخير وتجاوز السقف الشهري"
+    },
+    "legend": {
+      "title": "دليل الحالات:",
+      "limitNote": "السقف الشهري للتأخير = 5 × أيام العمل في الشهر"
+    },
+    "headerShort": "الحضور",
+    "insights": {
+      "title": "رؤية الموارد البشرية الذكية",
+      "subtitle": "تحليل بيانات الحضور والغياب على مدار الشهر",
+      "adherence": "مؤشر الالتزام هذا الشهر",
+      "distribution": "توزيع التأخير اليومي",
+      "bucketLow": "0–5 دقائق (ضمن الحد)",
+      "bucketMid": "6–15 دقيقة تأخير",
+      "bucketHigh": "أكثر من 15 دقيقة تأخير",
+      "topLate": "الأكثر تأخراً هذا الشهر",
+      "times": "مرات"
+    },
+    "granularity": {
+      "daily": "يومي",
+      "monthly": "شهري"
+    },
+    "netSort": {
+      "positive": "الأكثر إيجابية أولاً",
+      "negative": "الأكثر سلبية أولاً"
+    },
+    "adj": {
+      "actions": "إجراءات",
+      "addRaise": "إضافة علاوة",
+      "addDeduction": "إضافة خصم",
+      "deductMonthly": "خصم {{min}} دقيقة (تجاوز الحد الشهري)",
+      "raiseTitle": "إضافة علاوة (مكافأة)",
+      "deductionTitle": "إضافة خصم",
+      "amount": "المبلغ (د.أ)",
+      "days": "أيام",
+      "notes": "ملاحظات",
+      "minutes": "دقيقة",
+      "raiseSaved": "تم حفظ العلاوة لهذا الشهر",
+      "deductionSaved": "تم حفظ الخصم لهذا الشهر",
+      "leaveDeducted": "تم الخصم من رصيد الإجازة السنوية",
+      "leaveInsufficient": "رصيد الإجازة السنوية غير كافٍ ({{remaining}})",
+      "annualRemaining": "الرصيد المتبقي من الإجازة السنوية",
+      "noAnnualBalance": "لا يوجد رصيد إجازة سنوية لهذه السنة",
+      "willDeduct": "سيتم الخصم",
+      "mode": {
+        "salary": "خصم من الراتب",
+        "leave": "خصم من الإجازة السنوية"
+      }
+    },
+    "rank": "#",
     "records": "سجل",
     "date": "التاريخ",
     "checkIn": "تسجيل الدخول",
@@ -343,8 +545,8 @@
     "title": "الضمان الاجتماعي",
     "subtitle": "اشتراكات الضمان الشهرية والامتثال",
     "exportReport": "تصدير تقرير الضمان",
-    "employeeShare": "حصة الموظف (7.5%)",
-    "employerShare": "حصة صاحب العمل (14.25%)",
+    "employeeShare": "ضمان الموظف (7.5%)",
+    "employerShare": "ضمان صاحب العمل (14.25%)",
     "monthlyCap": "الحد الأقصى الشهري",
     "capWarning": "{{count}} موظف بلغ الحد الأقصى لراتب الضمان البالغ {{cap}} د.أ",
     "capReachedTitle": "بلوغ الحد الأقصى لراتب الضمان",
@@ -355,8 +557,8 @@
       "sscNumber": "رقم الضمان",
       "grossSalary": "إجمالي الراتب",
       "sscBase": "الوعاء الخاضع",
-      "employeeShare": "حصة الموظف",
-      "employerShare": "حصة صاحب العمل",
+      "employeeShare": "ضمان الموظف",
+      "employerShare": "ضمان صاحب العمل",
       "total": "الإجمالي",
       "capApplied": "تطبيق الحد الأقصى"
     }
@@ -420,8 +622,18 @@
     "noLeaveData": "لا توجد بيانات إجازات بعد",
     "noHeadcountData": "لا توجد بيانات أقسام بعد"
   },
+  "notifications": {
+    "title": "الإشعارات",
+    "empty": "لا توجد إشعارات",
+    "markAllRead": "تعليم الكل كمقروء"
+  },
   "common": {
     "save": "حفظ",
+    "saving": "جارٍ الحفظ...",
+    "sending": "جارٍ الإرسال...",
+    "toggleLanguage": "تبديل اللغة",
+    "help": "مساعدة",
+    "actions": "إجراءات",
     "cancel": "إلغاء",
     "edit": "تعديل",
     "delete": "حذف",
@@ -437,6 +649,7 @@
     "back": "رجوع",
     "of": "من",
     "jod": "د.أ",
+    "optional": "اختياري",
     "today": "اليوم",
     "yes": "نعم",
     "no": "لا",
@@ -447,6 +660,7 @@
     "month": "الشهر",
     "year": "السنة",
     "days": "أيام",
+    "remaining": "متبقي",
     "totals": "الإجماليات",
     "gross": "الإجمالي",
     "net": "الصافي",

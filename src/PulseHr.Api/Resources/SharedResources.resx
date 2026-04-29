@@ -24,6 +24,13 @@
   <!-- Auth -->
   <data name="InvalidCredentials"><value>Invalid username or password.</value></data>
   <data name="InvalidRefreshToken"><value>Invalid or expired refresh token.</value></data>
+  <data name="AccountLocked"><value>Account locked due to too many failed login attempts. Try again later.</value></data>
+  <data name="InvalidResetToken"><value>Password reset link is invalid or expired.</value></data>
+  <data name="WrongCurrentPassword"><value>Current password is incorrect.</value></data>
+  <data name="UsernameExists"><value>A user with this username already exists.</value></data>
+  <data name="EmailExists"><value>A user with this email already exists.</value></data>
+  <data name="EmployeeAlreadyTerminated"><value>This employee is already terminated.</value></data>
+  <data name="TerminationBeforeHireDate"><value>Termination date cannot be before hire date.</value></data>
 
   <!-- Employees -->
   <data name="NationalIdExists"><value>An employee with this National ID already exists.</value></data>

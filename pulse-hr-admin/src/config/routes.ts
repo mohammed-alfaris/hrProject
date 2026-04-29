@@ -12,5 +12,8 @@ export const ROUTES = {
   TAX_SETTINGS: '/tax-settings',
   REPORTS: '/reports',
   DEPARTMENTS: '/departments',
+  USERS: '/users',
+  FORGOT_PASSWORD: '/forgot-password',
+  RESET_PASSWORD: '/reset-password',
   SETTINGS: '/settings',
 } as const

@@ -27,8 +27,12 @@ export function EmployeeFormPage() {
   const [form, setForm] = useState({
     firstNameEn: '', lastNameEn: '', firstNameAr: '', lastNameAr: '',
     nationalId: '', sscNumber: '', email: '', phone: '',
-    birthDate: '', gender: '', maritalStatus: '',
-    departmentId: '', jobTitleId: '', branchId: '',
+    birthDate: '', gender: '', maritalStatus: '', isSpouseWorking: false,
+    addressLine: '', city: '',
+    emergencyContactName: '', emergencyContactPhone: '',
+    bankName: '', bankIban: '',
+    nationalIdExpiry: '', passportNumber: '', passportExpiry: '',
+    departmentId: '', jobTitleId: '', branchId: '', managerId: '',
     hireDate: '', isSscExempt: false,
     contractType: 'Unlimited', contractEndDate: '',
     basicSalary: '', housingAllowance: '', transportAllowance: '',
@@ -46,6 +50,16 @@ export function EmployeeFormPage() {
     queryKey: ['branches'],
     queryFn: employeeService.getBranches,
   })
+
+  // For the optional manager dropdown — list active employees so HR can pick a supervisor.
+  const { data: peopleResp } = useQuery({
+    queryKey: ['employees', 'all'],
+    queryFn: () => employeeService.list({ pageSize: 500, status: 'Active' }),
+  })
+  // Manager must be in the same department; without a department selected, the dropdown is empty.
+  const managerCandidates = (peopleResp?.items ?? []).filter((e) =>
+    e.id !== id && form.departmentId !== '' && e.department?.id === form.departmentId
+  )
 
   const { data: employee, isLoading: empLoading } = useQuery({
     queryKey: ['employee', id],
@@ -69,9 +83,20 @@ export function EmployeeFormPage() {
       birthDate: employee.birthDate ?? '',
       gender: employee.gender ?? '',
       maritalStatus: employee.maritalStatus ?? '',
+      isSpouseWorking: employee.isSpouseWorking ?? false,
+      addressLine: employee.addressLine ?? '',
+      city: employee.city ?? '',
+      emergencyContactName: employee.emergencyContactName ?? '',
+      emergencyContactPhone: employee.emergencyContactPhone ?? '',
+      bankName: employee.bankName ?? '',
+      bankIban: employee.bankIban ?? '',
+      nationalIdExpiry: employee.nationalIdExpiry ?? '',
+      passportNumber: employee.passportNumber ?? '',
+      passportExpiry: employee.passportExpiry ?? '',
       departmentId: employee.department?.id ?? '',
       jobTitleId: employee.jobTitle?.id ?? '',
       branchId: employee.branch?.id ?? '',
+      managerId: employee.managerId ?? '',
       hireDate: employee.hireDate ?? '',
       isSscExempt: employee.isSscExempt,
     }))
@@ -97,16 +122,27 @@ export function EmployeeFormPage() {
         lastNameAr: form.lastNameAr,
         firstNameEn: form.firstNameEn,
         lastNameEn: form.lastNameEn,
-        nationalId: form.nationalId,
+        nationalId: form.nationalId || null,
         sscNumber: form.sscNumber || null,
         birthDate: form.birthDate || null,
         gender: form.gender || null,
         maritalStatus: form.maritalStatus || null,
+        isSpouseWorking: form.maritalStatus === 'Married' ? form.isSpouseWorking : false,
         phone: form.phone || null,
         email: form.email || null,
+        addressLine: form.addressLine || null,
+        city: form.city || null,
+        emergencyContactName: form.emergencyContactName || null,
+        emergencyContactPhone: form.emergencyContactPhone || null,
+        bankName: form.bankName || null,
+        bankIban: form.bankIban || null,
+        nationalIdExpiry: form.nationalIdExpiry || null,
+        passportNumber: form.passportNumber || null,
+        passportExpiry: form.passportExpiry || null,
         departmentId: form.departmentId || null,
         jobTitleId: form.jobTitleId || null,
         branchId: form.branchId || null,
+        managerId: form.managerId || null,
         hireDate: form.hireDate,
         isSscExempt: form.isSscExempt,
       })
@@ -142,11 +178,23 @@ export function EmployeeFormPage() {
       lastNameAr: form.lastNameAr,
       firstNameEn: form.firstNameEn,
       lastNameEn: form.lastNameEn,
+      maritalStatus: form.maritalStatus || null,
+      isSpouseWorking: form.maritalStatus === 'Married' ? form.isSpouseWorking : false,
       phone: form.phone || null,
       email: form.email || null,
+      addressLine: form.addressLine || null,
+      city: form.city || null,
+      emergencyContactName: form.emergencyContactName || null,
+      emergencyContactPhone: form.emergencyContactPhone || null,
+      bankName: form.bankName || null,
+      bankIban: form.bankIban || null,
+      nationalIdExpiry: form.nationalIdExpiry || null,
+      passportNumber: form.passportNumber || null,
+      passportExpiry: form.passportExpiry || null,
       departmentId: form.departmentId || null,
       jobTitleId: form.jobTitleId || null,
       branchId: form.branchId || null,
+      managerId: form.managerId || null,
       status: employee?.status ?? 'Active',
       isSscExempt: form.isSscExempt,
     }),
@@ -230,14 +278,13 @@ export function EmployeeFormPage() {
               <Field label={t('employees.form.lastNameEn')} name="lastNameEn" required />
               <Field label={t('employees.form.firstNameAr')} name="firstNameAr" required />
               <Field label={t('employees.form.lastNameAr')} name="lastNameAr" required />
-              <Field label={t('employees.form.nationalId')} name="nationalId" required>
+              <Field label={t('employees.form.nationalId')} name="nationalId">
                 <input
                   type="text" dir="ltr" maxLength={10} pattern="[0-9]{10}"
                   value={form.nationalId}
                   onChange={(e) => setField('nationalId', e.target.value.replace(/\D/g, ''))}
                   className="input-field"
                   placeholder="1234567890"
-                  required
                   readOnly={isEdit}
                 />
               </Field>
@@ -262,10 +309,49 @@ export function EmployeeFormPage() {
                   <option value="Married">{t('common.maritalStatus.married')}</option>
                 </select>
               </Field>
+              {form.maritalStatus === 'Married' && (
+                <Field label={t('employees.form.spouseStatus')} name="isSpouseWorking">
+                  <select
+                    value={form.isSpouseWorking ? 'working' : 'notWorking'}
+                    onChange={(e) => setField('isSpouseWorking', e.target.value === 'working')}
+                    className="input-field"
+                  >
+                    <option value="notWorking">{t('employees.form.spouseNotWorking')}</option>
+                    <option value="working">{t('employees.form.spouseWorking')}</option>
+                  </select>
+                </Field>
+              )}
+              <Field label={t('employees.form.addressLine')} name="addressLine">
+                <input value={form.addressLine} onChange={(e) => setField('addressLine', e.target.value)} className="input-field" />
+              </Field>
+              <Field label={t('employees.form.city')} name="city">
+                <input value={form.city} onChange={(e) => setField('city', e.target.value)} className="input-field" />
+              </Field>
+              <Field label={t('employees.form.emergencyContactName')} name="emergencyContactName">
+                <input value={form.emergencyContactName} onChange={(e) => setField('emergencyContactName', e.target.value)} className="input-field" />
+              </Field>
+              <Field label={t('employees.form.emergencyContactPhone')} name="emergencyContactPhone">
+                <input value={form.emergencyContactPhone} onChange={(e) => setField('emergencyContactPhone', e.target.value)} className="input-field" />
+              </Field>
+              <Field label={t('employees.form.bankName')} name="bankName">
+                <input value={form.bankName} onChange={(e) => setField('bankName', e.target.value)} className="input-field" />
+              </Field>
+              <Field label={t('employees.form.bankIban')} name="bankIban">
+                <input value={form.bankIban} onChange={(e) => setField('bankIban', e.target.value)} className="input-field numeric" dir="ltr" />
+              </Field>
+              <Field label={t('employees.form.nationalIdExpiry')} name="nationalIdExpiry">
+                <input type="date" value={form.nationalIdExpiry} onChange={(e) => setField('nationalIdExpiry', e.target.value)} className="input-field" />
+              </Field>
+              <Field label={t('employees.form.passportNumber')} name="passportNumber">
+                <input value={form.passportNumber} onChange={(e) => setField('passportNumber', e.target.value)} className="input-field numeric" dir="ltr" />
+              </Field>
+              <Field label={t('employees.form.passportExpiry')} name="passportExpiry">
+                <input type="date" value={form.passportExpiry} onChange={(e) => setField('passportExpiry', e.target.value)} className="input-field" />
+              </Field>
               <Field label={t('employees.form.department')} name="departmentId" required>
                 <select
                   value={form.departmentId}
-                  onChange={(e) => { setField('departmentId', e.target.value); setField('jobTitleId', '') }}
+                  onChange={(e) => { setField('departmentId', e.target.value); setField('jobTitleId', ''); setField('managerId', '') }}
                   className="input-field"
                 >
                   <option value="">{t('common.selectPlaceholder')}</option>
@@ -282,6 +368,12 @@ export function EmployeeFormPage() {
                 <select value={form.branchId} onChange={(e) => setField('branchId', e.target.value)} className="input-field">
                   <option value="">{t('common.selectPlaceholder')}</option>
                   {branches.map((b) => <option key={b.id} value={b.id}>{deptName(b)}</option>)}
+                </select>
+              </Field>
+              <Field label={t('employees.form.manager')} name="managerId">
+                <select value={form.managerId} onChange={(e) => setField('managerId', e.target.value)} className="input-field">
+                  <option value="">{t('employees.form.managerOptional')}</option>
+                  {managerCandidates.map((m) => <option key={m.id} value={m.id}>{m.displayName}</option>)}
                 </select>
               </Field>
               <Field label={t('employees.form.hireDate')} name="hireDate" type="date" required>

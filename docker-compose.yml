@@ -1,0 +1,71 @@
+# PulseHr — production docker-compose.
+#
+# Lives at C:\pulsehr\docker-compose.yml on the Windows Server alongside a `.env` file.
+# Used by GitHub Actions deploy step:  docker compose pull && docker compose up -d
+#
+# SQL Server runs natively on the Windows host. Linux containers reach it via host.docker.internal
+# (Docker Desktop default) — the host-gateway extra_hosts entry below is the Linux-Engine fallback.
+
+services:
+  api:
+    image: ghcr.io/pulse-international/pulsehr-api:latest
+    container_name: pulsehr-api
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      # Pulled from .env on the server — never committed
+      ConnectionStrings__DefaultConnection: ${DB_CONNECTION_STRING}
+      Jwt__Key: ${JWT_KEY}
+      Jwt__Issuer: PulseHr
+      Jwt__Audience: PulseHrClients
+      Jwt__AccessTokenExpiryMinutes: "60"
+      Jwt__RefreshTokenExpiryDays: "30"
+      Auth__MaxFailedAttempts: "5"
+      Auth__LockoutMinutes: "15"
+      Auth__PasswordMinLength: "8"
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_PRIMARY}
+      Cors__AllowedOrigins__1: ${CORS_ORIGIN_SECONDARY:-}
+      SEED_DEMO_DATA: "false"
+    ports:
+      # Direct API port for the mobile app + curl probes. Same-origin admin web traffic
+      # goes through the `web` reverse proxy and doesn't need this.
+      - "5097:8080"
+    volumes:
+      # Persist uploaded employee documents across container restarts/redeploys
+      - pulsehr-app-data:/app/App_Data
+    networks:
+      - pulsehr-net
+    extra_hosts:
+      # Lets containers on Linux Docker Engine reach the Windows host (where SQL Server lives).
+      # On Docker Desktop this is auto-mapped; declaring it here makes both backends work.
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/health/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  web:
+    image: ghcr.io/pulse-international/pulsehr-web:latest
+    container_name: pulsehr-web
+    restart: unless-stopped
+    pull_policy: always
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      # Host-side port 8080 to avoid clashing with IIS (which holds port 80 on Windows Server).
+      # Browser URL becomes http://<SERVER_IP>:8080. Switch back to "80:80" if you stop IIS.
+      - "8080:80"
+    networks:
+      - pulsehr-net
+
+networks:
+  pulsehr-net:
+    driver: bridge
+
+volumes:
+  pulsehr-app-data:

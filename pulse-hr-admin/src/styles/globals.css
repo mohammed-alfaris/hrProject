@@ -47,9 +47,6 @@
   .sidebar-link.active {
     @apply bg-primary-container/10 text-primary-container font-semibold;
   }
-  [dir='rtl'] .sidebar-link {
-    @apply flex-row-reverse;
-  }
 
   .kpi-card {
     @apply bg-white rounded-xl p-6 shadow-level-1 border border-outline-variant/30;

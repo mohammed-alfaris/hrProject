@@ -2,6 +2,8 @@ using PulseHr.Domain.Enums;
 
 namespace PulseHr.Domain.Entities;
 
+public enum PaymentStatus { Unpaid, Processing, Paid, Failed }
+
 public class PayrollRun
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -9,6 +11,10 @@ public class PayrollRun
     public int Year { get; set; }
     public DateOnly RunDate { get; set; }
     public PayrollRunStatus Status { get; set; } = PayrollRunStatus.Draft;
+    /// <summary>Disbursement state — separate from approval. Set when payments to bank are issued.</summary>
+    public PaymentStatus PaymentStatus { get; set; } = PaymentStatus.Unpaid;
+    public DateOnly? PaidOn { get; set; }
+    public string? PaymentNotes { get; set; }
     public decimal TotalGross { get; set; }
     public decimal TotalSscEmployee { get; set; }
     public decimal TotalSscEmployer { get; set; }

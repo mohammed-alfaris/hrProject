@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
+  <!-- Blue 'h' on the left: full stem, arch, right leg -->
+  <path d="M5 4 H17 V32 Q17 26 26 26 H32 Q44 26 44 38 V76 H32 V42 Q32 38 28 38 H17 V76 H5 Z"
+        fill="#0047CC"/>
+
+  <!-- Orange 'h' on the right: shorter stem, arch, right leg -->
+  <path d="M40 26 H52 V46 Q52 40 60 40 H64 Q74 40 74 50 V76 H62 V54 Q62 50 58 50 H52 V76 H40 Z"
+        fill="#FF5722"/>
+
+  <!-- Top-right orange dot with peach inner -->
+  <circle cx="62" cy="14" r="9" fill="#FF5722"/>
+  <circle cx="62" cy="14" r="4.5" fill="#FFD3BD"/>
+</svg>

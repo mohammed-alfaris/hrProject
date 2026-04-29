@@ -8,7 +8,7 @@ import {
 } from 'recharts'
 
 export function DashboardPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
 
   const { data: headcount } = useQuery({
     queryKey: ['reports', 'headcount'],
@@ -40,7 +40,7 @@ export function DashboardPage() {
         <div>
           <h1 className="text-h1 text-on-surface">{t('dashboard.title')}</h1>
           <p className="text-body-sm text-on-surface-variant mt-0.5">
-            {new Date().toLocaleDateString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+            {new Date().toLocaleDateString(i18n.language, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </p>
         </div>
         <button className="btn-secondary">
@@ -55,15 +55,15 @@ export function DashboardPage() {
           icon="groups"
           title={t('dashboard.totalEmployees')}
           value={headcount?.total?.toString() ?? '—'}
-          subtitle={headcount ? `${headcount.onLeave} on leave` : ''}
+          subtitle={headcount ? t('dashboard.onLeaveCount', { count: headcount.onLeave }) : ''}
           subtitleVariant={headcount?.onLeave ? 'warning' : 'default'}
-          action={<span className="badge badge-success">Active</span>}
+          action={<span className="badge badge-success">{t('dashboard.active')}</span>}
         />
         <KpiCard
           icon="person_check"
           title={t('dashboard.attendanceRate')}
           value="—"
-          subtitle="Real-time via attendance"
+          subtitle={t('dashboard.attendanceRealtime')}
           subtitleVariant="default"
         />
         <KpiCard
@@ -72,7 +72,7 @@ export function DashboardPage() {
           iconColor="text-error"
           title={t('dashboard.pendingLeaves')}
           value={pendingLeaves?.total?.toString() ?? '—'}
-          subtitle={pendingLeaves?.total ? t('dashboard.requiresAttention') + ' ⚠' : 'No pending requests'}
+          subtitle={pendingLeaves?.total ? t('dashboard.requiresAttention') + ' ⚠' : t('dashboard.noPendingRequests')}
           subtitleVariant={pendingLeaves?.total ? 'error' : 'default'}
           action={
             <span className="text-primary-container text-xs cursor-pointer hover:underline">
@@ -84,7 +84,7 @@ export function DashboardPage() {
           icon="payments"
           title={t('dashboard.estMonthlyPayroll')}
           value={latestPayroll ? `${(latestPayroll.totalGross / 1000).toFixed(1)}K` : '—'}
-          subtitle={latestPayroll ? `JOD · ${new Date(latestPayroll.year, latestPayroll.month - 1).toLocaleString('en', { month: 'short', year: 'numeric' })}` : 'JOD'}
+          subtitle={latestPayroll ? `${t('common.jod')} · ${new Date(latestPayroll.year, latestPayroll.month - 1).toLocaleString(i18n.language, { month: 'short', year: 'numeric' })}` : t('common.jod')}
           highlight
         />
       </div>

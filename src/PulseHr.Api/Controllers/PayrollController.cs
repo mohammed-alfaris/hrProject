@@ -40,6 +40,15 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
     [HttpPost("runs")]
     public async Task<IActionResult> CreateRun([FromBody] CreatePayrollRunRequest req)
     {
+        // Validate the target month: 1-12, year reasonable, not more than 1 month in the future.
+        if (req.Month < 1 || req.Month > 12 || req.Year < 2020 || req.Year > 2100)
+            return BadRequest(new { error = "InvalidMonthYear" });
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var requested = new DateOnly(req.Year, req.Month, 1);
+        var maxAllowed = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+        if (requested > maxAllowed)
+            return BadRequest(new { error = "FutureMonthNotAllowed" });
+
         if (await db.PayrollRuns.AnyAsync(r => r.Month == req.Month && r.Year == req.Year))
             return Conflict(new { error = loc["PayrollRunExists"].Value });
 
@@ -59,12 +68,15 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
             .OrderByDescending(g => g.Key)
             .FirstOrDefault()?.ToList() ?? [];
 
-        var exemption = await db.TaxExemptions
+        var exemptionRow = await db.TaxExemptions
             .Where(e => e.EffectiveYear <= req.Year)
             .OrderByDescending(e => e.EffectiveYear)
-            .Select(e => e.IndividualAmount)
+            .Select(e => new { e.IndividualAmount, e.FamilyAmount })
             .FirstOrDefaultAsync();
-        if (exemption == 0) exemption = 9000m;
+        var individualExemption = exemptionRow?.IndividualAmount ?? 0m;
+        if (individualExemption == 0m) individualExemption = 9000m;
+        var familyExemption = exemptionRow?.FamilyAmount ?? individualExemption * 2m;
+        if (familyExemption == 0m) familyExemption = 18000m;
 
         var employees = await db.Employees
             .Where(e => e.Status == EmployeeStatus.Active)
@@ -117,7 +129,12 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
                 ? new SscResult(0, 0, 0, false)
                 : ssc.Calculate(sscBase, sscSettings.EmployeeRate, sscSettings.EmployerRate, sscSettings.MonthlyCapJod);
 
-            var monthlyTax = taxSvc.CalculateMonthly(gross, bracketDtos, exemption);
+            // Married + spouse not working → family exemption (JOD 18,000).
+            // Single OR Married + spouse working → individual exemption (JOD 9,000).
+            var empExemption = (emp.MaritalStatus == MaritalStatus.Married && !emp.IsSpouseWorking)
+                ? familyExemption
+                : individualExemption;
+            var monthlyTax = taxSvc.CalculateMonthly(gross, bracketDtos, empExemption);
             var net = gross - sscResult.EmployeeShare - monthlyTax - totalDeductions;
 
             run.Entries.Add(new PayrollEntry
@@ -129,7 +146,7 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
                 SscBase = sscResult.SscBase,
                 SscEmployeeShare = sscResult.EmployeeShare,
                 SscEmployerShare = sscResult.EmployerShare,
-                TaxableIncome = Math.Max(0m, gross * 12 - exemption),
+                TaxableIncome = Math.Max(0m, gross * 12 - empExemption),
                 IncomeTaxMonthly = monthlyTax,
                 TotalBonuses = totalBonuses,
                 OtherDeductions = totalDeductions,
@@ -211,6 +228,103 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         await db.SaveChangesAsync();
         return NoContent();
     }
+
+    /// <summary>Mark a run's disbursement state. Independent of approval status.</summary>
+    [HttpPut("runs/{id:guid}/payment")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> UpdatePayment(Guid id, [FromBody] UpdatePaymentRequest req)
+    {
+        var run = await db.PayrollRuns.FirstOrDefaultAsync(r => r.Id == id);
+        if (run == null) return NotFound();
+        run.PaymentStatus = req.PaymentStatus;
+        run.PaidOn = req.PaymentStatus == PaymentStatus.Paid
+            ? (req.PaidOn ?? DateOnly.FromDateTime(DateTime.UtcNow))
+            : null;
+        run.PaymentNotes = req.Notes;
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>
+    /// SSC monthly contributions export in a JCSS-compatible CSV (subscriber, base, rates, contribution).
+    /// Real submission to JCSS expects an XML envelope; this CSV is a conservative interim format
+    /// HR can post via the JCSS portal manually.
+    /// </summary>
+    [HttpGet("runs/{id:guid}/ssc-export.csv")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> SscExportCsv(Guid id)
+    {
+        var run = await db.PayrollRuns
+            .Include(r => r.Entries).ThenInclude(e => e.Employee)
+            .FirstOrDefaultAsync(r => r.Id == id);
+        if (run == null) return NotFound();
+
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("SubscriberNumber,NationalId,EmployeeName,SscBase,EmployeeShare,EmployerShare,TotalContribution");
+        foreach (var entry in run.Entries.OrderBy(e => e.Employee?.EmployeeCode))
+        {
+            var emp = entry.Employee!;
+            var name = $"{emp.FirstNameAr} {emp.LastNameAr}".Replace(",", " ").Trim();
+            var totalContribution = entry.SscEmployeeShare + entry.SscEmployerShare;
+            sb.Append(emp.SscNumber ?? "")
+              .Append(',').Append(emp.NationalId)
+              .Append(',').Append(name)
+              .Append(',').Append(entry.SscBase.ToString("F3"))
+              .Append(',').Append(entry.SscEmployeeShare.ToString("F3"))
+              .Append(',').Append(entry.SscEmployerShare.ToString("F3"))
+              .Append(',').Append(totalContribution.ToString("F3"))
+              .AppendLine();
+        }
+        var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        var filename = $"ssc-{run.Year:D4}-{run.Month:D2}.csv";
+        return File(bytes, "text/csv; charset=utf-8", filename);
+    }
+
+    /// <summary>
+    /// Year-end income tax return helper. Aggregates per-employee gross / SSC / taxable / tax
+    /// across all approved payroll runs in the year.
+    /// </summary>
+    [HttpGet("annual-tax-return.csv")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> AnnualTaxReturn([FromQuery] int year)
+    {
+        var rows = await db.PayrollEntries
+            .Include(e => e.PayrollRun)
+            .Include(e => e.Employee)
+            .Where(e => e.PayrollRun!.Year == year && e.PayrollRun.Status == PayrollRunStatus.Approved)
+            .GroupBy(e => new { e.EmployeeId, e.Employee!.EmployeeCode, e.Employee.NationalId,
+                FirstName = e.Employee.FirstNameAr, LastName = e.Employee.LastNameAr })
+            .Select(g => new
+            {
+                g.Key.EmployeeCode,
+                g.Key.NationalId,
+                Name = g.Key.FirstName + " " + g.Key.LastName,
+                Gross = g.Sum(e => e.GrossSalary),
+                SscEmployee = g.Sum(e => e.SscEmployeeShare),
+                Taxable = g.Sum(e => e.TaxableIncome),
+                Tax = g.Sum(e => e.IncomeTaxMonthly),
+            })
+            .OrderBy(g => g.EmployeeCode)
+            .ToListAsync();
+
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Year,{year}");
+        sb.AppendLine("EmployeeCode,NationalId,Name,AnnualGross,AnnualSscEmployee,AnnualTaxable,AnnualTax");
+        foreach (var r in rows)
+        {
+            sb.Append(r.EmployeeCode).Append(',')
+              .Append(r.NationalId).Append(',')
+              .Append((r.Name ?? "").Replace(",", " ").Trim()).Append(',')
+              .Append(r.Gross.ToString("F3")).Append(',')
+              .Append(r.SscEmployee.ToString("F3")).Append(',')
+              .Append(r.Taxable.ToString("F3")).Append(',')
+              .Append(r.Tax.ToString("F3"))
+              .AppendLine();
+        }
+        var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        return File(bytes, "text/csv; charset=utf-8", $"annual-tax-{year}.csv");
+    }
 }
 
 public record CreatePayrollRunRequest(int Month, int Year);
+public record UpdatePaymentRequest(PaymentStatus PaymentStatus, DateOnly? PaidOn, string? Notes);

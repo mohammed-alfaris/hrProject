@@ -24,6 +24,13 @@
   <!-- Auth -->
   <data name="InvalidCredentials"><value>اسم المستخدم أو كلمة المرور غير صحيحة.</value></data>
   <data name="InvalidRefreshToken"><value>رمز التحديث غير صالح أو منتهي الصلاحية.</value></data>
+  <data name="AccountLocked"><value>تم قفل الحساب بسبب عدد كبير من محاولات تسجيل الدخول الفاشلة. حاول لاحقاً.</value></data>
+  <data name="InvalidResetToken"><value>رابط إعادة تعيين كلمة المرور غير صالح أو منتهي الصلاحية.</value></data>
+  <data name="WrongCurrentPassword"><value>كلمة المرور الحالية غير صحيحة.</value></data>
+  <data name="UsernameExists"><value>يوجد مستخدم بهذا الاسم بالفعل.</value></data>
+  <data name="EmailExists"><value>يوجد مستخدم بهذا البريد الإلكتروني بالفعل.</value></data>
+  <data name="EmployeeAlreadyTerminated"><value>هذا الموظف منتهية خدمته بالفعل.</value></data>
+  <data name="TerminationBeforeHireDate"><value>لا يمكن أن يكون تاريخ إنهاء الخدمة قبل تاريخ التعيين.</value></data>
 
   <!-- Employees -->
   <data name="NationalIdExists"><value>يوجد موظف بهذا الرقم الوطني بالفعل.</value></data>

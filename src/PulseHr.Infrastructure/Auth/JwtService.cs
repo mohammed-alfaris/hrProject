@@ -41,15 +41,29 @@ public class JwtService(IConfiguration config)
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    public RefreshToken GenerateRefreshToken(Guid userId)
+    /// <summary>
+    /// Mints a new refresh token. Returns the plaintext (sent to the client) and a persisted
+    /// row containing only the SHA-256 hash. The plaintext is never stored.
+    /// </summary>
+    public (string PlaintextToken, RefreshToken Entity) GenerateRefreshToken(Guid userId)
     {
-        return new RefreshToken
+        var plaintext = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+        var entity = new RefreshToken
         {
             Id = Guid.NewGuid(),
             UserId = userId,
-            Token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)),
+            TokenHash = HashToken(plaintext),
             ExpiresAt = DateTimeOffset.UtcNow.AddDays(_refreshDays),
             CreatedAt = DateTimeOffset.UtcNow
         };
+        return (plaintext, entity);
+    }
+
+    /// <summary>SHA-256 hash of a token. Same algorithm used at issue time and on lookup.</summary>
+    public static string HashToken(string plaintext)
+    {
+        var bytes = Encoding.UTF8.GetBytes(plaintext);
+        var hash = SHA256.HashData(bytes);
+        return Convert.ToHexString(hash);
     }
 }

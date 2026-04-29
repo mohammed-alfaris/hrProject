@@ -38,6 +38,15 @@ public class AppUser
     public string Role { get; set; } = "Employee";
     public bool IsActive { get; set; } = true;
     public DateTimeOffset? LastLoginAt { get; set; }
+
+    // Account lockout — bumped on each failed login, reset on success
+    public int FailedLoginAttempts { get; set; } = 0;
+    public DateTimeOffset? LockedUntil { get; set; }
+
+    // Password reset (single-use, ~1h TTL)
+    public string? PasswordResetTokenHash { get; set; }
+    public DateTimeOffset? PasswordResetExpiresAt { get; set; }
+
     public Employee? Employee { get; set; }
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 }
@@ -46,10 +55,24 @@ public class RefreshToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid UserId { get; set; }
-    public string Token { get; set; } = string.Empty;
+    /// <summary>SHA-256 hash of the issued token. The plaintext is only seen by the client.</summary>
+    public string TokenHash { get; set; } = string.Empty;
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public bool IsActive => RevokedAt == null && DateTimeOffset.UtcNow < ExpiresAt;
     public AppUser? User { get; set; }
+}
+
+/// <summary>Append-only login audit. Records every login attempt — success or failure.</summary>
+public class LoginAudit
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public bool Success { get; set; }
+    public string? FailureReason { get; set; }   // "BadPassword" / "Locked" / "InactiveUser" / "UnknownUser"
+    public string? IpAddress { get; set; }
+    public string? UserAgent { get; set; }
+    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
 }

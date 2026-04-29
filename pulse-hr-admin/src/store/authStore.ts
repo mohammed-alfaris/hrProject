@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type UserRole = 'SuperAdmin' | 'HRAdmin' | 'Manager' | 'Employee'
+export type UserRole = 'SuperAdmin' | 'HRAdmin' | 'Manager' | 'Employee' | 'ReadOnlyAdmin'
 
 export interface AuthUser {
   id: string
@@ -40,6 +40,7 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'pulse-hr-auth',
       partialize: (s) => ({
+        accessToken: s.accessToken,
         refreshToken: s.refreshToken,
         user: s.user,
         isAuthenticated: s.isAuthenticated,

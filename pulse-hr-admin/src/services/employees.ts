@@ -18,9 +18,21 @@ export interface ApiEmployee {
   hireDate: string
   status: string
   isSscExempt: boolean
+  isSpouseWorking?: boolean
+  addressLine?: string | null
+  city?: string | null
+  emergencyContactName?: string | null
+  emergencyContactPhone?: string | null
+  bankName?: string | null
+  bankIban?: string | null
+  nationalIdExpiry?: string | null
+  passportNumber?: string | null
+  passportExpiry?: string | null
   department?: { id: string; name: string }
   jobTitle?: { id: string; name: string }
   branch?: { id: string; name: string }
+  managerId?: string | null
+  manager?: { id: string; displayName: string } | null
   contracts?: ApiContract[]
   salaryStructures?: ApiSalaryStructure[]
 }
@@ -34,7 +46,7 @@ export interface ApiSalaryStructure {
   allowances: { id: string; type: string; nameAr: string; nameEn: string; amount: number; isSscSubject: boolean; isTaxSubject: boolean }[]
 }
 
-export interface ApiDepartment { id: string; name: string; nameAr: string; nameEn: string; jobTitles: { id: string; name: string; nameAr: string; nameEn: string }[] }
+export interface ApiDepartment { id: string; name: string; nameAr: string; nameEn: string; workDays?: number; workStartTime?: string; workEndTime?: string; jobTitles: { id: string; name: string; nameAr: string; nameEn: string }[] }
 export interface ApiBranch { id: string; name: string; nameAr: string; nameEn: string; latitude: number; longitude: number; radiusMeters: number }
 
 export interface EmployeeListResponse {
@@ -78,6 +90,44 @@ export const employeeService = {
 
   deleteAdjustment: (empId: string, adjId: string) =>
     api.delete(`/employees/${empId}/adjustments/${adjId}`),
+
+  // Termination
+  terminate: (id: string, data: { terminationDate: string; reason?: string; encashUnusedAnnualLeave?: boolean }) =>
+    api.post<{ eosGratuity: number; leaveEncashment: number; totalPayout: number; currency: string }>(
+      `/employees/${id}/terminate`, data
+    ).then(r => r.data),
+
+  // Documents
+  listDocuments: (empId: string) =>
+    api.get<EmployeeDocument[]>(`/employees/${empId}/documents`).then(r => r.data),
+
+  uploadDocument: (empId: string, file: File, type: string, description?: string, expiresOn?: string) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('type', type)
+    if (description) fd.append('description', description)
+    if (expiresOn) fd.append('expiresOn', expiresOn)
+    return api.post<{ id: string }>(`/employees/${empId}/documents`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data)
+  },
+
+  downloadDocumentUrl: (empId: string, docId: string) =>
+    `${api.defaults.baseURL}/employees/${empId}/documents/${docId}/download`,
+
+  deleteDocument: (empId: string, docId: string) =>
+    api.delete(`/employees/${empId}/documents/${docId}`),
+}
+
+export interface EmployeeDocument {
+  id: string
+  type: 'Contract' | 'NationalId' | 'Passport' | 'Certificate' | 'BankProof' | 'Other'
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  description?: string | null
+  expiresOn?: string | null
+  uploadedAt: string
 }
 
 export interface ApiAdjustment {
@@ -91,6 +141,8 @@ export interface ApiAdjustment {
   isRecurring: boolean
   notes?: string
   createdAt: string
+  attendanceDate?: string
+  attendanceMinutes?: number
 }
 
 export interface PayslipEntry {

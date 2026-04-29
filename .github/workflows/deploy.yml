@@ -1,0 +1,100 @@
+name: Build & Deploy
+
+# Two-stage pipeline:
+#   1. build-and-push  — builds API + web Docker images, tags with sha + latest, pushes to GHCR.
+#   2. deploy          — SSH'es to the Windows Server and runs `docker compose pull && up -d`.
+#
+# Required repository Secrets (Settings → Secrets and variables → Actions):
+#   SSH_HOST   — Windows Server public IP / hostname
+#   SSH_USER   — SSH user with rights to run `docker` (e.g. Administrator)
+#   SSH_KEY    — private SSH key matching the public key in administrators_authorized_keys
+#   SSH_PORT   — (optional) SSH port; defaults to 22
+#
+# `GITHUB_TOKEN` is provided automatically and used to push images to ghcr.io.
+# Image tags are derived from the lowercase repo path so the same workflow file works for forks.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:    # manual re-runs from the Actions tab
+
+permissions:
+  contents: read
+  packages: write       # push to ghcr.io
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_API: ghcr.io/${{ github.repository_owner }}/pulsehr-api
+  IMAGE_WEB: ghcr.io/${{ github.repository_owner }}/pulsehr-web
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    outputs:
+      sha-tag: ${{ steps.meta.outputs.sha-tag }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase image names
+        id: meta
+        # GHCR rejects uppercase. Repos with mixed-case owners need lowercased image paths.
+        run: |
+          echo "image-api=$(echo '${{ env.IMAGE_API }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "image-web=$(echo '${{ env.IMAGE_WEB }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "sha-tag=sha-$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
+
+      - name: Build & push API image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: src/PulseHr.Api/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image-api }}:latest
+            ${{ steps.meta.outputs.image-api }}:${{ steps.meta.outputs.sha-tag }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build & push web image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: pulse-hr-admin/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image-web }}:latest
+            ${{ steps.meta.outputs.image-web }}:${{ steps.meta.outputs.sha-tag }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Pull & restart containers on Windows Server (SSH)
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script: |
+            cd C:\pulsehr
+            docker login ghcr.io -u ${{ github.actor }} -p ${{ secrets.GITHUB_TOKEN }}
+            docker compose pull
+            docker compose up -d --remove-orphans
+            docker image prune -f
+            docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
