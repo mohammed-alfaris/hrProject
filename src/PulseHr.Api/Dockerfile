@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.6
 #
-# Multi-stage build for the PulseHr .NET 8 API.
+# Multi-stage build for the PulseHr .NET 9 API.
 # Build context expected to be the repo root (so Docker can copy the whole solution + sibling projects).
 #
 # Build:    docker build -f src/PulseHr.Api/Dockerfile -t pulsehr-api:dev .
@@ -10,7 +10,7 @@
 #             pulsehr-api:dev
 
 # ─── Build stage ─────────────────────────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /src
 
 # Copy csproj files first for better layer-cache reuse: only re-restores when one of these changes.
@@ -31,7 +31,7 @@ RUN dotnet publish src/PulseHr.Api/PulseHr.Api.csproj \
       /p:UseAppHost=false
 
 # ─── Runtime stage ───────────────────────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
 WORKDIR /app
 
 # Run as a non-root user for least privilege. The aspnet image ships an `app` user (uid 1654).
