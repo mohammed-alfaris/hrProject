@@ -21,7 +21,7 @@ COPY pulse-hr-admin/ ./
 ARG VITE_API_URL=/api/v1
 ENV VITE_API_URL=${VITE_API_URL}
 
-RUN npm run build
+RUN npm run build:prod
 
 # ─── Runtime stage ───────────────────────────────────────────────────────────────────────────
 FROM nginx:1.27-alpine AS runtime
