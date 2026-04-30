@@ -93,7 +93,6 @@ jobs:
           port: ${{ secrets.SSH_PORT || 22 }}
           script: |
             cd C:\pulsehr
-            docker login ghcr.io -u ${{ github.actor }} -p ${{ secrets.GITHUB_TOKEN }}
             docker compose pull
             docker compose up -d --remove-orphans
             docker image prune -f
