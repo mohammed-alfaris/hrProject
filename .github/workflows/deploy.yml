@@ -93,7 +93,6 @@ jobs:
           port: ${{ secrets.SSH_PORT || 22 }}
           script: |
             cd C:\pulsehr
-            powershell -NoProfile -Command "New-Item -Path 'C:\pulsehr\.docker' -ItemType Directory -Force | Out-Null; '{\"auths\":{}}' | Set-Content 'C:\pulsehr\.docker\config.json' -Encoding ASCII -NoNewline"
             set DOCKER_CONFIG=C:\pulsehr\.docker
             docker --config C:\pulsehr\.docker compose pull
             docker --config C:\pulsehr\.docker compose up -d --remove-orphans
