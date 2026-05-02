@@ -7,20 +7,27 @@ import { LeaveStatusBadge } from '../../../components/ui/Badge'
 import { Modal } from '../../../components/ui/Modal'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { leavesService } from '../../../services/leaves'
+import { useAuthStore } from '../../../store/authStore'
+
+const PENDING_STATUSES = ['Pending', 'PendingManager', 'PendingHr']
 
 export function LeaveManagementPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
   const [filter, setFilter] = useState<string>('Pending')
   const [selected, setSelected] = useState<string | null>(null)
   const [rejectNote, setRejectNote] = useState('')
   const [action, setAction] = useState<'approve' | 'reject' | null>(null)
   const [page, setPage] = useState(1)
 
+  // For "Pending" tab fetch all and client-side filter to the 3 pending variants;
+  // the backend's status filter is exact-match only.
+  const fetchStatus = filter === 'All' || filter === 'Pending' ? undefined : filter
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['leave-requests', filter, page],
     queryFn: () => leavesService.listRequests({
-      status: filter === 'All' ? undefined : filter,
+      status: fetchStatus,
       page,
       pageSize: 20,
     }),
@@ -28,9 +35,21 @@ export function LeaveManagementPage() {
 
   const { data: pendingCount } = useQuery({
     queryKey: ['leave-requests-pending-count'],
-    queryFn: () => leavesService.listRequests({ status: 'Pending', pageSize: 1 }),
-    select: (d) => d.total,
+    queryFn: () => leavesService.listRequests({ pageSize: 100 }),
+    select: (d) => d.items.filter((i: any) => PENDING_STATUSES.includes(i.status)).length,
   })
+
+  const isHr = user?.role === 'SuperAdmin' || user?.role === 'HRAdmin'
+
+  const canApprove = (req: any) => {
+    if (req.status === 'PendingManager') {
+      return !!user?.employeeId && req.managerId === user.employeeId
+    }
+    if (req.status === 'PendingHr' || req.status === 'Pending') {
+      return isHr
+    }
+    return false
+  }
 
   const approveMutation = useMutation({
     mutationFn: (id: string) => leavesService.approve(id),
@@ -50,7 +69,10 @@ export function LeaveManagementPage() {
     },
   })
 
-  const items = data?.items ?? []
+  const allItems = data?.items ?? []
+  const items = filter === 'Pending'
+    ? allItems.filter((r: any) => PENDING_STATUSES.includes(r.status))
+    : allItems
   const selectedRequest = items.find((r) => r.id === selected)
 
   const handleConfirm = () => {
@@ -142,7 +164,7 @@ export function LeaveManagementPage() {
                       <LeaveStatusBadge status={req.status} />
                     </td>
                     <td className="px-4 py-4">
-                      {req.status === 'Pending' && (
+                      {canApprove(req) && (
                         <div className="flex gap-1">
                           <button
                             onClick={() => { setSelected(req.id); setAction('approve') }}
