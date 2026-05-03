@@ -12,6 +12,40 @@ const TABS_ADD = ['personal', 'contract', 'salary'] as const
 const TABS_EDIT = ['personal'] as const
 type Tab = 'personal' | 'contract' | 'salary'
 
+// Form context — lets the module-scope Field component read `form` and `setField`
+// without prop-drilling through 20+ call sites. Field MUST live at module scope so
+// React doesn't unmount/remount its <input> on every keystroke (which kills focus).
+type FormCtx = {
+  form: Record<string, any>
+  setField: (k: string, v: string | boolean) => void
+}
+const FormContext = React.createContext<FormCtx | null>(null)
+
+function Field({
+  label, name, type = 'text', required = false, children,
+}: {
+  label: string; name: string; type?: string; required?: boolean; children?: React.ReactNode
+}) {
+  const ctx = React.useContext(FormContext)
+  if (!ctx) throw new Error('Field must be used inside FormContext.Provider')
+  return (
+    <div className="space-y-1">
+      <label className="text-label-md text-on-surface">
+        {label} {required && <span className="text-error">*</span>}
+      </label>
+      {children ?? (
+        <input
+          type={type}
+          value={(ctx.form as Record<string, string>)[name] ?? ''}
+          onChange={(e) => ctx.setField(name, e.target.value)}
+          className="input-field"
+          required={required}
+        />
+      )}
+    </div>
+  )
+}
+
 export function EmployeeFormPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -216,32 +250,12 @@ export function EmployeeFormPage() {
 
   const deptName = (d: { nameAr: string; nameEn: string }) => language === 'ar' ? d.nameAr : d.nameEn
 
-  const Field = ({
-    label, name, type = 'text', required = false, children,
-  }: {
-    label: string; name: string; type?: string; required?: boolean; children?: React.ReactNode
-  }) => (
-    <div className="space-y-1">
-      <label className="text-label-md text-on-surface">
-        {label} {required && <span className="text-error">*</span>}
-      </label>
-      {children ?? (
-        <input
-          type={type}
-          value={(form as Record<string, string>)[name]}
-          onChange={(e) => setField(name, e.target.value)}
-          className="input-field"
-          required={required}
-        />
-      )}
-    </div>
-  )
-
   if (isEdit && empLoading) {
     return <div className="flex justify-center py-24"><LoadingSpinner /></div>
   }
 
   return (
+    <FormContext.Provider value={{ form, setField }}>
     <div className="space-y-6">
       <PageHeader
         title={isEdit ? t('employees.form.editTitle') : t('employees.form.addTitle')}
@@ -485,5 +499,6 @@ export function EmployeeFormPage() {
         </div>
       </div>
     </div>
+    </FormContext.Provider>
   )
 }
