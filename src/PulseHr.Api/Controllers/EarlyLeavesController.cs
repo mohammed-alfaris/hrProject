@@ -85,7 +85,18 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         };
         db.EarlyLeaveRequests.Add(entity);
         if (isTopOfChain)
+        {
             await ApplyAnnualLeaveDeduction(entity);
+            // Credit the attendance dashboard so the same minutes aren't double-counted
+            // as "missing" once the employee checks out early on this date.
+            db.AttendanceCredits.Add(new AttendanceCredit
+            {
+                EmployeeId = entity.EmployeeId,
+                Date = entity.Date,
+                Minutes = entity.Minutes,
+                Mode = "leave",
+            });
+        }
         await db.SaveChangesAsync();
         return Created($"/api/v1/early-leaves/requests/{entity.Id}", Project(entity, employee));
     }
@@ -171,6 +182,15 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
             if (!isHr) return Forbid();
             // Apply deduction now (currently always AnnualLeave per Phase-2 spec)
             await ApplyAnnualLeaveDeduction(req);
+            // Credit the attendance dashboard so the same minutes aren't double-counted
+            // as "missing" once the employee checks out early on this date.
+            db.AttendanceCredits.Add(new AttendanceCredit
+            {
+                EmployeeId = req.EmployeeId,
+                Date = req.Date,
+                Minutes = req.Minutes,
+                Mode = "leave",
+            });
             req.Status = EarlyLeaveStatus.Approved;
             req.HrApprovedByUserId = userId;
             req.HrApprovedAt = DateTimeOffset.UtcNow;

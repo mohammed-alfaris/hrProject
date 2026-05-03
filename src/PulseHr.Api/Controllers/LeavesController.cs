@@ -165,7 +165,21 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         };
 
         if (isTopOfChain)
+        {
             balance.UsedDays += daysRequested;
+            // Half-day leave: employee shows ~240 missing min on the day they half-attend.
+            // Multi-day leaves don't need this — no attendance record exists on those days.
+            if (req.IsHalfDay)
+            {
+                db.AttendanceCredits.Add(new AttendanceCredit
+                {
+                    EmployeeId = employeeId,
+                    Date = req.StartDate,
+                    Minutes = 240,
+                    Mode = "leave",
+                });
+            }
+        }
 
         db.LeaveRequests.Add(leaveRequest);
         await db.SaveChangesAsync();
@@ -256,6 +270,19 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
 
             if (balance != null)
                 balance.UsedDays += request.DaysRequested;
+
+            // Half-day leave: employee shows ~240 missing min on the day they half-attend.
+            // Multi-day leaves don't need this — no attendance record exists on those days.
+            if (request.IsHalfDay)
+            {
+                db.AttendanceCredits.Add(new AttendanceCredit
+                {
+                    EmployeeId = request.EmployeeId,
+                    Date = request.StartDate,
+                    Minutes = 240,
+                    Mode = "leave",
+                });
+            }
 
             request.Status = LeaveStatus.Approved;
             request.HrApprovedByUserId = approverId;
