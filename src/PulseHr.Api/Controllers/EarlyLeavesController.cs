@@ -271,7 +271,9 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
     /// </summary>
     public async Task ShrinkApprovedLeaveAsync(EarlyLeaveRequest req, TimeOnly newEndTime)
     {
-        var newMinutes = (int)(newEndTime - req.StartTime).TotalMinutes;
+        // TimeOnly subtraction wraps to a positive 24h-shifted span when right > left.
+        // Compute signed minute-of-day diff manually.
+        var newMinutes = (newEndTime.Hour * 60 + newEndTime.Minute) - (req.StartTime.Hour * 60 + req.StartTime.Minute);
         var diff = req.Minutes - newMinutes;
         if (diff <= 0) return;
 

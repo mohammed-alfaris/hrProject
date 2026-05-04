@@ -111,7 +111,11 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
 
         if (lastApproved != null)
         {
-            var deltaMin = (int)((checkInTimeOnly - lastApproved.EndTime).TotalMinutes);
+            // NOTE: do NOT use `TimeOnly - TimeOnly` — that operator wraps to a positive
+            // TimeSpan via `+24h` when the right side is later, so an early return
+            // (e.g., 15:05 vs end 15:15) reports as 1430 min late instead of -10 min.
+            // Use the signed minute-of-day helper instead.
+            var deltaMin = MinutesBetween(checkInTimeOnly, lastApproved.EndTime);
             const int tolerance = 2;
             if (deltaMin < -tolerance)
             {
@@ -141,7 +145,8 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
     /// </summary>
     private async Task ShrinkApprovedEarlyLeaveAsync(EarlyLeaveRequest req, TimeOnly newEndTime)
     {
-        var newMinutes = (int)((newEndTime - req.StartTime).TotalMinutes);
+        // Same TimeOnly-subtraction-wraparound trap as in CheckIn — use the helper.
+        var newMinutes = MinutesBetween(newEndTime, req.StartTime);
         var diff = req.Minutes - newMinutes;
         if (diff <= 0) return;
 
