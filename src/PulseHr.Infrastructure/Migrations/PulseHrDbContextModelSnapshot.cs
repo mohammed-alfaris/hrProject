@@ -212,12 +212,16 @@ namespace PulseHr.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<Guid?>("SourceEarlyLeaveRequestId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
 
-                    b.HasIndex("EmployeeId", "Date")
-                        .IsUnique();
+                    b.HasIndex("SourceEarlyLeaveRequestId");
+
+                    b.HasIndex("EmployeeId", "Date");
 
                     b.ToTable("attendance_records", (string)null);
                 });
@@ -395,6 +399,9 @@ namespace PulseHr.Infrastructure.Migrations
 
                     b.Property<Guid?>("HrApprovedByUserId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
 
                     b.Property<DateTimeOffset?>("ManagerApprovedAt")
                         .HasColumnType("datetimeoffset");
@@ -836,21 +843,21 @@ namespace PulseHr.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("CarryOverDays")
+                    b.Property<decimal>("CarryOverHours")
                         .HasPrecision(9, 4)
                         .HasColumnType("decimal(9,4)");
 
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("EntitledDays")
+                    b.Property<decimal>("EntitledHours")
                         .HasPrecision(9, 4)
                         .HasColumnType("decimal(9,4)");
 
                     b.Property<Guid>("LeaveTypeId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("UsedDays")
+                    b.Property<decimal>("UsedHours")
                         .HasPrecision(9, 4)
                         .HasColumnType("decimal(9,4)");
 
@@ -931,9 +938,6 @@ namespace PulseHr.Infrastructure.Migrations
 
                     b.Property<Guid?>("HrApprovedByUserId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("IsHalfDay")
-                        .HasColumnType("bit");
 
                     b.Property<Guid>("LeaveTypeId")
                         .HasColumnType("uniqueidentifier");
@@ -1537,9 +1541,16 @@ namespace PulseHr.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("PulseHr.Domain.Entities.EarlyLeaveRequest", "SourceEarlyLeaveRequest")
+                        .WithMany()
+                        .HasForeignKey("SourceEarlyLeaveRequestId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Branch");
 
                     b.Navigation("Employee");
+
+                    b.Navigation("SourceEarlyLeaveRequest");
                 });
 
             modelBuilder.Entity("PulseHr.Domain.Entities.Contract", b =>

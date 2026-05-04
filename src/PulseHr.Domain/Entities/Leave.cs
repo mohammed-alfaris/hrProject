@@ -19,11 +19,21 @@ public class LeaveBalance
     public Guid EmployeeId { get; set; }
     public Guid LeaveTypeId { get; set; }
     public int Year { get; set; }
-    public decimal EntitledDays { get; set; }
-    public decimal UsedDays { get; set; }
-    /// <summary>Days carried over from the previous year. Counted as part of the available pool.</summary>
-    public decimal CarryOverDays { get; set; } = 0m;
-    public decimal RemainingDays => EntitledDays + CarryOverDays - UsedDays;
+    /// <summary>Annual entitlement in HOURS (1 day = 8 hours). Persisted in the renamed column.</summary>
+    public decimal EntitledHours { get; set; }
+    /// <summary>Hours used so far this year (إجازة days × 8 + مغادرة minutes / 60).</summary>
+    public decimal UsedHours { get; set; }
+    /// <summary>Hours carried over from the previous year. Counted as part of the available pool.</summary>
+    public decimal CarryOverHours { get; set; } = 0m;
+    public decimal RemainingHours => EntitledHours + CarryOverHours - UsedHours;
+
+    // Day-named computed accessors for back-compat callers (UI display, response projection).
+    // 1 day = 8 hours.
+    public decimal EntitledDays => EntitledHours / 8m;
+    public decimal UsedDays => UsedHours / 8m;
+    public decimal CarryOverDays => CarryOverHours / 8m;
+    public decimal RemainingDays => RemainingHours / 8m;
+
     public Employee? Employee { get; set; }
     public LeaveType? LeaveType { get; set; }
 }
@@ -36,8 +46,6 @@ public class LeaveRequest
     public DateOnly StartDate { get; set; }
     public DateOnly EndDate { get; set; }
     public decimal DaysRequested { get; set; }
-    /// <summary>True for half-day leave: DaysRequested counts as 0.5 of a single day.</summary>
-    public bool IsHalfDay { get; set; } = false;
     public string? Reason { get; set; }
     public LeaveStatus Status { get; set; } = LeaveStatus.PendingManager;
 
@@ -93,6 +101,13 @@ public class EarlyLeaveRequest
     public int Minutes { get; set; }                  // server-validated: > 0 && ≤ 180
     public string? Reason { get; set; }
     public EarlyLeaveDeductionMode DeductionMode { get; set; } = EarlyLeaveDeductionMode.AnnualLeave;
+    /// <summary>
+    /// Personal = employee's own time (deducts annual balance on approval).
+    /// Work = company business (no balance deduction).
+    /// Both kinds get an attendance credit on approval so the absent minutes don't
+    /// double-count as "missing" on the dashboard.
+    /// </summary>
+    public EarlyLeaveKind Kind { get; set; } = EarlyLeaveKind.Personal;
     public EarlyLeaveStatus Status { get; set; } = EarlyLeaveStatus.PendingManager;
 
     public Guid? ManagerId { get; set; }              // snapshot of employee.ManagerId at submission

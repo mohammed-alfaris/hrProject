@@ -8,6 +8,7 @@ import '../../core/tokens.dart';
 import '../../shared/widgets/num_text.dart';
 import '../auth/auth_provider.dart';
 import '../attendance/attendance_repository.dart';
+import '../early_leaves/early_leave_repository.dart';
 import '../employees/employee_repository.dart';
 import '../leaves/leaves_repository.dart';
 
@@ -16,7 +17,11 @@ final homeBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, in
 final homeTodayAttProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
   final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
   final list = await ref.watch(attendanceRepoProvider).myRecords(from: today, to: today);
-  return list.isEmpty ? null : list.first;
+  if (list.isEmpty) return null;
+  // Multi-segment: pick the LATEST segment by checkInAt. The card asks Check In if it's
+  // closed (and you can start a new segment) or Check Out if it's still open.
+  list.sort((a, b) => (b['checkInAt'] ?? '').toString().compareTo((a['checkInAt'] ?? '').toString()));
+  return list.first;
 });
 
 class HomeScreen extends ConsumerWidget {
@@ -141,19 +146,78 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
 
       final repo = ref.read(attendanceRepoProvider);
-      final res = widget.today == null
-          ? await repo.checkIn(lat: pos.latitude, lng: pos.longitude)
-          : await repo.checkOut(lat: pos.latitude, lng: pos.longitude);
+      final today = widget.today;
+      // Multi-segment: if the latest segment is still open (no checkOutAt) → check out;
+      // otherwise → check in (creates a new segment).
+      final isOpen = today != null && today['checkInAt'] != null && today['checkOutAt'] == null;
+      final res = isOpen
+          ? await repo.checkOut(lat: pos.latitude, lng: pos.longitude)
+          : await repo.checkIn(lat: pos.latitude, lng: pos.longitude);
 
       if (res['mockGpsFlag'] == true) _geofence = 'mock';
       else if (res['isWithinGeo'] == false) _geofence = 'outside';
       else _geofence = 'within';
+
+      // Smart مغادرة reconciliation: if check-in returned an `extension` payload, the
+      // employee returned LATE from an approved مغادرة. Prompt them to file an
+      // extension request so the extra minutes don't count as missing.
+      final ext = res['extension'];
+      if (!isOpen && ext is Map && mounted) {
+        await _promptExtension(ext.cast<String, dynamic>());
+      }
 
       widget.onChanged();
     } catch (e) {
       setState(() => _error = e.toString().replaceAll('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _promptExtension(Map<String, dynamic> ext) async {
+    final l = widget.l;
+    final extra = ext['extraMinutes'] as int;
+    final start = ext['suggestedStartTime'] as String;
+    final end = ext['suggestedEndTime'] as String;
+    final kind = (ext['kind'] as String?) ?? 'Personal';
+    final src = ext['sourceRequestId']?.toString();
+
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(l.isAr ? 'تأخرت $extra دقيقة على المغادرة' : 'You returned $extra min late'),
+        content: Text(l.isAr
+            ? 'بدون طلب إضافي ستُحسب هذه الدقائق كتأخّر. هل تريد تقديم طلب مغادرة إضافي ($start → $end)؟'
+            : "Without an extension request, these minutes count as late. Submit a new مغادرة ($start → $end)?"),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: Text(l.isAr ? 'تجاهل' : 'Ignore')),
+          ElevatedButton(onPressed: () => Navigator.of(c).pop(true), child: Text(l.isAr ? 'إرسال طلب' : 'Submit')),
+        ],
+      ),
+    );
+
+    if (accepted == true) {
+      try {
+        final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        await ref.read(earlyLeaveRepoProvider).submit(
+          date: today,
+          startTime: '$start:00',
+          endTime: '$end:00',
+          kind: kind,
+          reason: src == null ? 'Auto-extension' : 'Auto-extension from $src',
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(l.isAr ? 'تم إرسال طلب الإضافة' : 'Extension request submitted'),
+          ));
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+          ));
+        }
+      }
     }
   }
 
@@ -164,14 +228,17 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
     final hasIn = today?['checkInAt'] != null;
     final hasOut = today?['checkOutAt'] != null;
 
+    // Multi-segment: latest segment closed (hasOut) → allow a NEW check-in.
+    // Latest segment open (hasIn, no out) → next action is check-out.
+    final isOpen = hasIn && !hasOut;
     String headline;
     String? subline;
-    if (hasOut) {
-      headline = l.alreadyCheckedOut;
-      subline = l.checkedOutAt(_fmt(today!['checkOutAt']));
-    } else if (hasIn) {
+    if (isOpen) {
       headline = l.tapToCheckOut;
       subline = l.checkedInAt(_fmt(today!['checkInAt']));
+    } else if (hasOut) {
+      headline = l.tapToCheckIn;
+      subline = l.checkedOutAt(_fmt(today!['checkOutAt']));
     } else {
       headline = l.tapToCheckIn;
       subline = null;
@@ -220,21 +287,22 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
             child: Text(_error!, style: const TextStyle(color: T.pulsePeach, fontSize: 12.5)),
           ),
 
-          if (!hasOut)
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _busy ? null : _act,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: T.pulseOrange,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
-                ),
-                child: _busy
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
-                    : Text(hasIn ? l.tapToCheckOut : l.tapToCheckIn),
+          // Multi-segment: button is always shown — Check Out when a segment is open,
+          // Check In otherwise (start a new segment, or first segment of the day).
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _busy ? null : _act,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: T.pulseOrange,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
               ),
+              child: _busy
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
+                  : Text(isOpen ? l.tapToCheckOut : l.tapToCheckIn),
             ),
+          ),
         ],
       ),
     );

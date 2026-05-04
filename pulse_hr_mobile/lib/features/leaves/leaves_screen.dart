@@ -12,6 +12,7 @@ import '../early_leaves/early_leave_request_sheet.dart';
 import '../early_leaves/early_leave_review_sheet.dart';
 import 'leaves_repository.dart';
 import 'leave_request_sheet.dart';
+import 'leave_review_sheet.dart';
 
 final myBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, int>((ref, year) =>
     ref.watch(leavesRepoProvider).myBalance(year: year));
@@ -123,14 +124,47 @@ class _LeavesPane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final balance = ref.watch(myBalanceProvider(year));
     final requests = ref.watch(myRequestsProvider);
+    final allRequests = ref.watch(allLeaveRequestsProvider);
+    final auth = ref.watch(authProvider);
+    final myEmployeeId = auth.user?['employeeId'] as String?;
+    final role = auth.user?['role'] as String?;
+    final isHr = role == 'SuperAdmin' || role == 'HRAdmin';
+    final pendingForMe = (allRequests.valueOrNull ?? []).where((r) {
+      final s = r['status'];
+      if (s == 'PendingManager') return myEmployeeId != null && r['managerId'] == myEmployeeId;
+      if (s == 'PendingHr' || s == 'Pending') return isHr;
+      return false;
+    }).toList();
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(myBalanceProvider(year));
         ref.invalidate(myRequestsProvider);
+        ref.invalidate(allLeaveRequestsProvider);
       },
       child: ListView(
         padding: const EdgeInsets.only(bottom: 100),
         children: [
+          // Manager/HR inbox — only renders when there are requests this user can act on.
+          if (pendingForMe.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+              child: Row(children: [
+                Container(width: 22, height: 22, decoration: const BoxDecoration(color: T.pulseOrange, shape: BoxShape.circle), alignment: Alignment.center, child: Text('${pendingForMe.length}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12))),
+                const SizedBox(width: 8),
+                Text(l.earlyLeaveAwaiting, style: const TextStyle(fontWeight: FontWeight.w800, color: T.ink900)),
+              ]),
+            ),
+            Container(
+              decoration: BoxDecoration(color: T.paper, borderRadius: BorderRadius.circular(T.rCard), boxShadow: T.sh1, border: Border.all(color: T.ink100)),
+              child: Column(children: [
+                for (var i = 0; i < pendingForMe.length; i++) ...[
+                  _ApprovalRow(req: pendingForMe[i], l: l, year: year),
+                  if (i < pendingForMe.length - 1) const Divider(height: 1, color: T.ink100),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 18),
+          ],
           balance.when(
             data: (bs) {
               final annual = bs.firstWhere((b) => b['leaveType']['code'] == 'ANNUAL', orElse: () => <String, dynamic>{});
@@ -397,6 +431,64 @@ class _RequestRow extends StatelessWidget {
             NumText(l.days(req['daysRequested'] ?? 0), style: const TextStyle(color: T.ink400, fontSize: 11)),
           ]),
         ],
+      ),
+    );
+  }
+}
+
+/// Approver inbox row — tap to open the approve/reject sheet.
+class _ApprovalRow extends ConsumerWidget {
+  final Map<String, dynamic> req;
+  final L l;
+  final int year;
+  const _ApprovalRow({required this.req, required this.l, required this.year});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = req['status'] as String;
+    final kind = status == 'PendingHr' ? PillKind.late : PillKind.withinGrace;
+    final text = status == 'PendingHr' ? l.earlyLeaveStatusPendingHr : l.earlyLeaveStatusPendingManager;
+    final type = req['leaveType']?['name'] as String? ?? '';
+    final name = (req['employeeName'] as String?) ?? '';
+    return InkWell(
+      onTap: () async {
+        final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => LeaveReviewSheet(request: req));
+        if (ok == true) {
+          ref.invalidate(allLeaveRequestsProvider);
+          ref.invalidate(myBalanceProvider(year));
+          ref.invalidate(myRequestsProvider);
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Container(
+              width: 38, height: 38,
+              decoration: BoxDecoration(color: T.pulseBlue50, borderRadius: BorderRadius.circular(10)),
+              alignment: Alignment.center,
+              child: const Icon(Icons.event_available, color: T.pulseBlue, size: 18),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: const TextStyle(fontWeight: FontWeight.w700, color: T.ink900, fontSize: 14)),
+                  const SizedBox(height: 2),
+                  NumText('$type · ${req['startDate']} → ${req['endDate']}', style: const TextStyle(color: T.ink500, fontSize: 12)),
+                ],
+              ),
+            ),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              StatusPill(kind: kind, text: text),
+              const SizedBox(height: 4),
+              NumText(l.days(req['daysRequested'] ?? 0), style: const TextStyle(color: T.ink400, fontSize: 11)),
+            ]),
+            const SizedBox(width: 6),
+            const Icon(Icons.chevron_right, color: T.ink300),
+          ],
+        ),
       ),
     );
   }

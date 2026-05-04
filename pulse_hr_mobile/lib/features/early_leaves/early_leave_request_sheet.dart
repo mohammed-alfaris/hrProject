@@ -14,10 +14,13 @@ class EarlyLeaveRequestSheet extends ConsumerStatefulWidget {
   ConsumerState<EarlyLeaveRequestSheet> createState() => _EarlyLeaveRequestSheetState();
 }
 
+enum _LeaveKind { personal, work }
+
 class _EarlyLeaveRequestSheetState extends ConsumerState<EarlyLeaveRequestSheet> {
   DateTime _date = DateTime.now();
   TimeOfDay? _start;
   TimeOfDay? _end;
+  _LeaveKind _kind = _LeaveKind.personal;
   final _reason = TextEditingController();
   bool _busy = false;
   String? _error;
@@ -46,6 +49,7 @@ class _EarlyLeaveRequestSheetState extends ConsumerState<EarlyLeaveRequestSheet>
         startTime: fmtT(_start!),
         endTime: fmtT(_end!),
         reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
+        kind: _kind == _LeaveKind.work ? 'Work' : 'Personal',
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -71,8 +75,26 @@ class _EarlyLeaveRequestSheetState extends ConsumerState<EarlyLeaveRequestSheet>
             const SizedBox(height: 14),
             Text(l.earlyLeaveSubmitTitle, style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 4),
-            Text(l.earlyLeaveDeductsAnnual, style: const TextStyle(color: T.ink500, fontSize: 12)),
-            const SizedBox(height: 18),
+            Text(
+              _kind == _LeaveKind.personal
+                  ? l.earlyLeaveDeductsAnnual
+                  : (l.isAr ? 'مغادرة عمل: لا تخصم من الرصيد' : 'Work outing: does not deduct from balance'),
+              style: const TextStyle(color: T.ink500, fontSize: 12),
+            ),
+            const SizedBox(height: 14),
+
+            // Kind picker (Personal / Work)
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(color: T.ink50, borderRadius: BorderRadius.circular(T.rPill)),
+              child: Row(children: [
+                _kindChip(label: l.isAr ? 'شخصية' : 'Personal', selected: _kind == _LeaveKind.personal,
+                    onTap: () => setState(() => _kind = _LeaveKind.personal)),
+                _kindChip(label: l.isAr ? 'عمل' : 'Work', selected: _kind == _LeaveKind.work,
+                    onTap: () => setState(() => _kind = _LeaveKind.work)),
+              ]),
+            ),
+            const SizedBox(height: 14),
 
             // Date
             _LabeledField(label: l.earlyLeaveDate, child: GestureDetector(
@@ -143,6 +165,28 @@ class _EarlyLeaveRequestSheetState extends ConsumerState<EarlyLeaveRequestSheet>
   }
 
   String _fmtTod(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  Widget _kindChip({required String label, required bool selected, required VoidCallback onTap}) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? T.paper : Colors.transparent,
+            borderRadius: BorderRadius.circular(T.rPill),
+            boxShadow: selected ? T.sh1 : null,
+          ),
+          child: Text(label, style: TextStyle(
+            color: selected ? T.ink900 : T.ink500,
+            fontWeight: FontWeight.w700,
+            fontSize: 13,
+          )),
+        ),
+      ),
+    );
+  }
 }
 
 class _LabeledField extends StatelessWidget {

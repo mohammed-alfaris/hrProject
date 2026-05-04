@@ -44,7 +44,11 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
 
         return Ok(balances.Select(b => new
         {
-            b.Id, b.LeaveTypeId, b.Year, b.EntitledDays, b.UsedDays, b.RemainingDays,
+            b.Id, b.LeaveTypeId, b.Year,
+            // Hour-named (canonical, post-v2)
+            b.EntitledHours, b.UsedHours, b.RemainingHours,
+            // Day-named (back-compat — derived from hours, 1 day = 8 hours)
+            b.EntitledDays, b.UsedDays, b.RemainingDays,
             LeaveType = b.LeaveType == null ? null : new
             {
                 b.LeaveType.Code,
@@ -92,7 +96,7 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
 
         var items = requests.Select(r => new
         {
-            r.Id, r.EmployeeId, r.StartDate, r.EndDate, r.DaysRequested, r.IsHalfDay,
+            r.Id, r.EmployeeId, r.StartDate, r.EndDate, r.DaysRequested,
             r.Reason, r.Status, r.CreatedAt, r.ApprovedAt, r.RejectionNote,
             r.ManagerId, r.ManagerApprovedAt, r.HrApprovedAt,
             employeeName = LanguageExtensions.Localized(
@@ -124,13 +128,13 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         var employeeId = user.EmployeeId.Value;
         var year = req.StartDate.Year;
 
-        // Half-day requests are always 0.5 regardless of the dates supplied
-        var daysRequested = req.IsHalfDay ? 0.5m : req.DaysRequested;
+        // إجازة is whole-day units; clients send DaysRequested directly.
+        var daysRequested = req.DaysRequested;
 
         var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
             b.EmployeeId == employeeId && b.LeaveTypeId == req.LeaveTypeId && b.Year == year);
 
-        if (balance == null || balance.RemainingDays < daysRequested)
+        if (balance == null || balance.RemainingHours < daysRequested * 8m)
             return BadRequest(new { error = loc["InsufficientLeaveBalance"].Value });
 
         var employee = await db.Employees.FirstAsync(e => e.Id == employeeId);
@@ -153,7 +157,6 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
             StartDate = req.StartDate,
             EndDate = req.EndDate,
             DaysRequested = daysRequested,
-            IsHalfDay = req.IsHalfDay,
             Reason = req.Reason,
             Status = status,
             ManagerId = employee.ManagerId,
@@ -166,19 +169,7 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
 
         if (isTopOfChain)
         {
-            balance.UsedDays += daysRequested;
-            // Half-day leave: employee shows ~240 missing min on the day they half-attend.
-            // Multi-day leaves don't need this — no attendance record exists on those days.
-            if (req.IsHalfDay)
-            {
-                db.AttendanceCredits.Add(new AttendanceCredit
-                {
-                    EmployeeId = employeeId,
-                    Date = req.StartDate,
-                    Minutes = 240,
-                    Mode = "leave",
-                });
-            }
+            balance.UsedHours += daysRequested * 8m;
         }
 
         db.LeaveRequests.Add(leaveRequest);
@@ -269,20 +260,7 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
                 b.Year == request.StartDate.Year);
 
             if (balance != null)
-                balance.UsedDays += request.DaysRequested;
-
-            // Half-day leave: employee shows ~240 missing min on the day they half-attend.
-            // Multi-day leaves don't need this — no attendance record exists on those days.
-            if (request.IsHalfDay)
-            {
-                db.AttendanceCredits.Add(new AttendanceCredit
-                {
-                    EmployeeId = request.EmployeeId,
-                    Date = request.StartDate,
-                    Minutes = 240,
-                    Mode = "leave",
-                });
-            }
+                balance.UsedHours += request.DaysRequested * 8m;
 
             request.Status = LeaveStatus.Approved;
             request.HrApprovedByUserId = approverId;
@@ -401,14 +379,14 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         {
             var annualEntitlement = leaveSvc.GetAnnualEntitlement(employee.HireDate, year);
             var entitled = code == "ANNUAL" ? (decimal)annualEntitlement : (decimal)leaveType.MaxDays;
-            balance = new LeaveBalance { EmployeeId = employeeId, LeaveTypeId = leaveType.Id, Year = year, EntitledDays = entitled, UsedDays = 0 };
+            balance = new LeaveBalance { EmployeeId = employeeId, LeaveTypeId = leaveType.Id, Year = year, EntitledHours = entitled * 8m, UsedHours = 0 };
             db.LeaveBalances.Add(balance);
         }
 
-        if (balance.RemainingDays < req.Days)
+        if (balance.RemainingHours < req.Days * 8m)
             return BadRequest(new { error = "InsufficientBalance", remaining = balance.RemainingDays });
 
-        balance.UsedDays += req.Days;
+        balance.UsedHours += req.Days * 8m;
 
         // Optional: record an attendance credit so the monthly view can subtract these minutes
         if (req.AttendanceDate is { } credDate && req.AttendanceMinutes is { } credMin && credMin > 0)
@@ -424,7 +402,10 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
 
         await db.SaveChangesAsync();
 
-        return Ok(new { balance.EntitledDays, balance.UsedDays, balance.RemainingDays });
+        return Ok(new {
+            balance.EntitledHours, balance.UsedHours, balance.RemainingHours,
+            balance.EntitledDays, balance.UsedDays, balance.RemainingDays,
+        });
     }
 
     [HttpPost("balance/initialize/{employeeId:guid}")]
@@ -455,8 +436,8 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
                 EmployeeId = employeeId,
                 LeaveTypeId = lt.Id,
                 Year = targetYear,
-                EntitledDays = entitled,
-                UsedDays = 0
+                EntitledHours = entitled * 8m,
+                UsedHours = 0
             });
         }
 
@@ -465,7 +446,7 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
     }
 }
 
-public record SubmitLeaveRequest(Guid LeaveTypeId, DateOnly StartDate, DateOnly EndDate, decimal DaysRequested, bool IsHalfDay, string? Reason);
+public record SubmitLeaveRequest(Guid LeaveTypeId, DateOnly StartDate, DateOnly EndDate, decimal DaysRequested, string? Reason);
 public record RejectLeaveRequest(string? Note);
 public record DeductBalanceRequest(decimal Days, int? Year, string? LeaveTypeCode, string? Reason,
     DateOnly? AttendanceDate, int? AttendanceMinutes);

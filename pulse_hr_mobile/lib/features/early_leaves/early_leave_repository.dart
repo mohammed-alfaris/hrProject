@@ -21,12 +21,14 @@ class EarlyLeaveRepository {
     required String startTime,    // 'HH:mm:ss'
     required String endTime,      // 'HH:mm:ss'
     String? reason,
+    String? kind,                  // 'Personal' | 'Work' (server defaults to Personal)
   }) async {
     final r = await _dio.post('/early-leaves/requests', data: {
       'date': date,
       'startTime': startTime,
       'endTime': endTime,
       if (reason != null && reason.isNotEmpty) 'reason': reason,
+      if (kind != null) 'kind': kind,
     });
     return (r.data as Map).cast<String, dynamic>();
   }

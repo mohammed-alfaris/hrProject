@@ -19,8 +19,14 @@ public class AttendanceRecord
     public int? LateMinutes { get; set; }
     public int? CheckOutLateMinutes { get; set; }
     public string? Notes { get; set; }
+    /// <summary>
+    /// Optional link to the مغادرة request that produced this segment (for audit / future expand-row UI).
+    /// Nullable; v1 ships empty — population is a follow-up.
+    /// </summary>
+    public Guid? SourceEarlyLeaveRequestId { get; set; }
     public Employee? Employee { get; set; }
     public Branch? Branch { get; set; }
+    public EarlyLeaveRequest? SourceEarlyLeaveRequest { get; set; }
 }
 
 /// <summary>

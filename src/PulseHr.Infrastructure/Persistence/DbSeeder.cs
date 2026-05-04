@@ -209,9 +209,9 @@ public static class DbSeeder
         var ltAnnual = await db.LeaveTypes.FirstOrDefaultAsync(l => l.Code == "ANNUAL");
         var ltSick = await db.LeaveTypes.FirstOrDefaultAsync(l => l.Code == "SICK");
         if (ltAnnual != null)
-            db.LeaveBalances.Add(new LeaveBalance { EmployeeId = emp.Id, LeaveTypeId = ltAnnual.Id, Year = 2026, EntitledDays = 21m, UsedDays = 0m });
+            db.LeaveBalances.Add(new LeaveBalance { EmployeeId = emp.Id, LeaveTypeId = ltAnnual.Id, Year = 2026, EntitledHours = 21m * 8m, UsedHours = 0m });
         if (ltSick != null)
-            db.LeaveBalances.Add(new LeaveBalance { EmployeeId = emp.Id, LeaveTypeId = ltSick.Id, Year = 2026, EntitledDays = 14m, UsedDays = 0m });
+            db.LeaveBalances.Add(new LeaveBalance { EmployeeId = emp.Id, LeaveTypeId = ltSick.Id, Year = 2026, EntitledHours = 14m * 8m, UsedHours = 0m });
 
         admin.EmployeeId = emp.Id;
         await db.SaveChangesAsync();
@@ -560,8 +560,8 @@ public static class DbSeeder
                     EmployeeId = emp.Id,
                     LeaveTypeId = lt.Id,
                     Year = 2026,
-                    EntitledDays = entitled,
-                    UsedDays = 0m,
+                    EntitledHours = entitled * 8m,
+                    UsedHours = 0m,
                 });
             }
         }

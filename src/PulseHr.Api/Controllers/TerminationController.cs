@@ -79,7 +79,7 @@ public class TerminationController(
                     var daily = lastSalary == null ? 0m : lastSalary.BasicSalary / 30m;
                     encashment = Math.Round(daily * remaining, 3, MidpointRounding.AwayFromZero);
                     // Mark all remaining days as used so the balance reads zero post-termination
-                    if (bal != null) bal.UsedDays = bal.EntitledDays;
+                    if (bal != null) bal.UsedHours = bal.EntitledHours;
                 }
             }
         }

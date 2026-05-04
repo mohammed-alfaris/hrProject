@@ -24,7 +24,7 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
     private const int MaxMinutesPerRequest = 180;
     private int MaxMinutesPerMonth => int.TryParse(config["Leaves:MaxEarlyLeaveMinutesPerMonth"], out var v) && v > 0 ? v : 540;
 
-    public record SubmitRequest(DateOnly Date, TimeOnly StartTime, TimeOnly EndTime, string? Reason);
+    public record SubmitRequest(DateOnly Date, TimeOnly StartTime, TimeOnly EndTime, string? Reason, EarlyLeaveKind? Kind);
     public record RejectRequest(string? Note);
 
     [HttpPost("requests")]
@@ -75,6 +75,7 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
             EndTime = req.EndTime,
             Minutes = minutes,
             Reason = req.Reason,
+            Kind = req.Kind ?? EarlyLeaveKind.Personal,
             ManagerId = employee.ManagerId,
             // If no manager → skip directly to HR queue (or auto-approve if top-of-chain)
             Status = isTopOfChain
@@ -85,18 +86,7 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         };
         db.EarlyLeaveRequests.Add(entity);
         if (isTopOfChain)
-        {
-            await ApplyAnnualLeaveDeduction(entity);
-            // Credit the attendance dashboard so the same minutes aren't double-counted
-            // as "missing" once the employee checks out early on this date.
-            db.AttendanceCredits.Add(new AttendanceCredit
-            {
-                EmployeeId = entity.EmployeeId,
-                Date = entity.Date,
-                Minutes = entity.Minutes,
-                Mode = "leave",
-            });
-        }
+            await ApplyApprovalEffectsAsync(entity);
         await db.SaveChangesAsync();
         return Created($"/api/v1/early-leaves/requests/{entity.Id}", Project(entity, employee));
     }
@@ -180,17 +170,7 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         else if (req.Status == EarlyLeaveStatus.PendingHr)
         {
             if (!isHr) return Forbid();
-            // Apply deduction now (currently always AnnualLeave per Phase-2 spec)
-            await ApplyAnnualLeaveDeduction(req);
-            // Credit the attendance dashboard so the same minutes aren't double-counted
-            // as "missing" once the employee checks out early on this date.
-            db.AttendanceCredits.Add(new AttendanceCredit
-            {
-                EmployeeId = req.EmployeeId,
-                Date = req.Date,
-                Minutes = req.Minutes,
-                Mode = "leave",
-            });
+            await ApplyApprovalEffectsAsync(req);
             req.Status = EarlyLeaveStatus.Approved;
             req.HrApprovedByUserId = userId;
             req.HrApprovedAt = DateTimeOffset.UtcNow;
@@ -238,7 +218,8 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
 
     /// <summary>
     /// Applies the request's minutes to the employee's annual leave balance.
-    /// Atomically increments UsedDays. Throws if balance can't cover.
+    /// Atomically increments UsedHours. Throws if balance can't cover.
+    /// (Personal مغادرة only — Work skips this entirely.)
     /// </summary>
     private async Task ApplyAnnualLeaveDeduction(EarlyLeaveRequest req)
     {
@@ -251,15 +232,67 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
                 EmployeeId = req.EmployeeId,
                 LeaveTypeId = annual.Id,
                 Year = year,
-                EntitledDays = annual.MaxDays,
-                UsedDays = 0,
+                EntitledHours = annual.MaxDays * 8m,
+                UsedHours = 0,
             };
         if (!db.Entry(bal).IsKeySet) db.LeaveBalances.Add(bal);
 
-        var deductDays = (decimal)req.Minutes / 480m;
-        if (bal.RemainingDays < deductDays)
+        var deductHours = (decimal)req.Minutes / 60m;
+        if (bal.RemainingHours < deductHours)
             throw new InvalidOperationException("InsufficientAnnualLeaveBalance");
-        bal.UsedDays += deductDays;
+        bal.UsedHours += deductHours;
+    }
+
+    /// <summary>
+    /// Applies the post-approval side effects (Personal: balance + credit; Work: credit only).
+    /// Single call site for both Submit-top-of-chain and Approve HR-step.
+    /// </summary>
+    private async Task ApplyApprovalEffectsAsync(EarlyLeaveRequest req)
+    {
+        if (req.Kind == EarlyLeaveKind.Personal)
+            await ApplyAnnualLeaveDeduction(req);
+
+        // Both kinds get an attendance credit so the absent minutes don't double-count
+        // as "missing" on the dashboard.
+        db.AttendanceCredits.Add(new AttendanceCredit
+        {
+            EmployeeId = req.EmployeeId,
+            Date = req.Date,
+            Minutes = req.Minutes,
+            Mode = req.Kind == EarlyLeaveKind.Personal ? "leave" : "work",
+        });
+    }
+
+    /// <summary>
+    /// Reconciliation when an employee returns EARLY from an approved مغادرة.
+    /// Shrinks the مغادرة to the actual minutes used, refunds the unused balance
+    /// (Personal only — Work didn't deduct), and adjusts the matching credit.
+    /// Called from AttendanceController.CheckIn.
+    /// </summary>
+    public async Task ShrinkApprovedLeaveAsync(EarlyLeaveRequest req, TimeOnly newEndTime)
+    {
+        var newMinutes = (int)(newEndTime - req.StartTime).TotalMinutes;
+        var diff = req.Minutes - newMinutes;
+        if (diff <= 0) return;
+
+        req.EndTime = newEndTime;
+        req.Minutes = newMinutes;
+
+        if (req.Kind == EarlyLeaveKind.Personal)
+        {
+            var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                .FirstOrDefaultAsync(b => b.EmployeeId == req.EmployeeId
+                                       && b.LeaveType!.Code == "ANNUAL"
+                                       && b.Year == req.Date.Year);
+            if (bal != null) bal.UsedHours -= diff / 60m;
+        }
+
+        var mode = req.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+        var credit = await db.AttendanceCredits
+            .Where(c => c.EmployeeId == req.EmployeeId && c.Date == req.Date && c.Mode == mode)
+            .OrderByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
+        if (credit != null) credit.Minutes = newMinutes;
     }
 
     private static object Project(EarlyLeaveRequest x, Employee emp) => new
@@ -273,6 +306,7 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         x.EndTime,
         x.Minutes,
         x.Reason,
+        kind = x.Kind.ToString(),
         status = x.Status.ToString(),
         x.ManagerId,
         x.ManagerApprovedAt,

@@ -21,3 +21,8 @@ public enum UserRole { SuperAdmin, HRAdmin, Manager, Employee }
 public enum AdjustmentType { Bonus, Deduction }
 public enum EarlyLeaveStatus { PendingManager, PendingHr, Approved, Rejected }
 public enum EarlyLeaveDeductionMode { AnnualLeave, Salary }
+/// <summary>
+/// Personal = employee time (deducts annual balance). Work = company business (no deduction).
+/// Both kinds get an attendance credit on approval.
+/// </summary>
+public enum EarlyLeaveKind { Personal, Work }

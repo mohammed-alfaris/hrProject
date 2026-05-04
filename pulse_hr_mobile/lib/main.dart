@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -8,7 +9,8 @@ import 'core/theme.dart';
 import 'features/auth/auth_provider.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  FlutterNativeSplash.preserve(widgetsBinding: binding);
   await initializeDateFormatting('ar');
   await initializeDateFormatting('en');
   runApp(const ProviderScope(child: PulseHrApp()));
@@ -28,6 +30,7 @@ class _PulseHrAppState extends ConsumerState<PulseHrApp> {
     Future.microtask(() async {
       await ref.read(localeProvider.notifier).bootstrap();
       await ref.read(authProvider.notifier).bootstrap();
+      FlutterNativeSplash.remove();
     });
   }
 

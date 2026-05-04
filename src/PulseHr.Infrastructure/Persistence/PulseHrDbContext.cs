@@ -219,7 +219,9 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
         {
             e.ToTable("attendance_records");
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.EmployeeId, x.Date }).IsUnique();
+            // Multi-segment: index is non-unique (allow N rows per employee+date).
+            e.HasIndex(x => new { x.EmployeeId, x.Date });
+            e.HasIndex(x => x.SourceEarlyLeaveRequestId);
             e.Property(x => x.CheckInLat).HasPrecision(9, 6);
             e.Property(x => x.CheckInLng).HasPrecision(9, 6);
             e.Property(x => x.CheckOutLat).HasPrecision(9, 6);
@@ -228,6 +230,7 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.Property(x => x.IpAddress).HasMaxLength(45);
             e.HasOne(x => x.Employee).WithMany(emp => emp.AttendanceRecords).HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.SourceEarlyLeaveRequest).WithMany().HasForeignKey(x => x.SourceEarlyLeaveRequestId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // AttendanceCredit
@@ -257,10 +260,15 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.ToTable("leave_balances");
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.EmployeeId, x.LeaveTypeId, x.Year }).IsUnique();
-            e.Property(x => x.EntitledDays).HasPrecision(9, 4);
-            e.Property(x => x.UsedDays).HasPrecision(9, 4);
-            e.Property(x => x.CarryOverDays).HasPrecision(9, 4);
+            e.Property(x => x.EntitledHours).HasPrecision(9, 4);
+            e.Property(x => x.UsedHours).HasPrecision(9, 4);
+            e.Property(x => x.CarryOverHours).HasPrecision(9, 4);
+            // All day-named accessors are computed from hours.
+            e.Ignore(x => x.EntitledDays);
+            e.Ignore(x => x.UsedDays);
+            e.Ignore(x => x.CarryOverDays);
             e.Ignore(x => x.RemainingDays);
+            e.Ignore(x => x.RemainingHours);
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.LeaveType).WithMany().HasForeignKey(x => x.LeaveTypeId).OnDelete(DeleteBehavior.Restrict);
         });

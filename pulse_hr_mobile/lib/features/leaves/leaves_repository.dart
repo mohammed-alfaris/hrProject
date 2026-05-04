@@ -30,6 +30,25 @@ class LeavesRepository {
       if (reason != null && reason.isNotEmpty) 'reason': reason,
     });
   }
+
+  /// All requests visible to the current user (server filters by role).
+  /// Used to derive the "awaiting your approval" inbox client-side.
+  Future<List<Map<String, dynamic>>> listAll({int page = 1, int pageSize = 100}) async {
+    final r = await _dio.get('/leaves/requests', queryParameters: {'page': page, 'pageSize': pageSize});
+    return (r.data['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> approve(String id) async {
+    await _dio.put('/leaves/requests/$id/approve');
+  }
+
+  Future<void> reject(String id, {String? note}) async {
+    await _dio.put('/leaves/requests/$id/reject', data: {if (note != null) 'note': note});
+  }
 }
 
 final leavesRepoProvider = Provider<LeavesRepository>((ref) => LeavesRepository(ref.watch(dioProvider)));
+
+/// All visible requests — used by the manager/HR inbox to filter to pending-for-me.
+final allLeaveRequestsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) =>
+    ref.watch(leavesRepoProvider).listAll());
