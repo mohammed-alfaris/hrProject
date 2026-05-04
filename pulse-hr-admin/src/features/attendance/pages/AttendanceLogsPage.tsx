@@ -73,6 +73,34 @@ function computeExtra(r: AttendanceRecord) {
   return Math.max(0, -(r.lateMinutes ?? 0)) + Math.max(0, r.checkOutLateMinutes ?? 0)
 }
 
+/**
+ * Multi-segment: collapse N rows per (employee, date) into one synthetic row whose
+ * lateMinutes comes from the FIRST check-in and checkOutLateMinutes from the LAST
+ * closed check-out. A 1-segment day collapses to itself.
+ */
+function collapseByDate(rows: AttendanceRecord[]): AttendanceRecord[] {
+  const byDate = new Map<string, AttendanceRecord[]>()
+  for (const r of rows) {
+    if (!byDate.has(r.date)) byDate.set(r.date, [])
+    byDate.get(r.date)!.push(r)
+  }
+  return Array.from(byDate.entries()).map(([date, segs]) => {
+    const sorted = [...segs].sort((a, b) =>
+      (a.checkInAt ?? '').localeCompare(b.checkInAt ?? ''))
+    const firstWithIn = sorted.find(r => r.checkInAt) ?? sorted[0]
+    const closed = sorted.filter(r => r.checkOutAt)
+    const lastClosed = closed[closed.length - 1]
+    return {
+      ...firstWithIn,
+      date,
+      checkInAt: firstWithIn.checkInAt,
+      checkOutAt: lastClosed?.checkOutAt,
+      lateMinutes: firstWithIn.lateMinutes ?? null,
+      checkOutLateMinutes: lastClosed?.checkOutLateMinutes ?? null,
+    }
+  })
+}
+
 interface EmpRow {
   employee: ApiEmployee
   recs: AttendanceRecord[]
@@ -217,10 +245,17 @@ export function AttendanceLogsPage() {
       if (!recsByEmp.has(r.employeeId)) recsByEmp.set(r.employeeId, [])
       recsByEmp.get(r.employeeId)!.push(r)
     }
+    // Multi-segment: collapse each employee's per-date segments into one row.
+    for (const [empId, segs] of recsByEmp) {
+      recsByEmp.set(empId, collapseByDate(segs))
+    }
     const prevRecsByEmp = new Map<string, AttendanceRecord[]>()
     for (const r of (prevAttendance?.items ?? [])) {
       if (!prevRecsByEmp.has(r.employeeId)) prevRecsByEmp.set(r.employeeId, [])
       prevRecsByEmp.get(r.employeeId)!.push(r)
+    }
+    for (const [empId, segs] of prevRecsByEmp) {
+      prevRecsByEmp.set(empId, collapseByDate(segs))
     }
     // In daily mode: "on leave" means the employee has an approved leave covering the selected date.
     // In monthly mode: skip — a single leave day shouldn't shadow the whole month's status.

@@ -55,6 +55,37 @@ int _effective(Map<String, dynamic> r, Map<String, int> creditsByDate) {
   return (raw - c).clamp(0, raw);
 }
 
+/// Multi-segment: collapse N rows per (employee, date) into one synthetic row whose
+/// lateMinutes comes from the FIRST check-in and checkOutLateMinutes comes from the
+/// LAST closed check-out. A 1-segment day collapses to itself.
+List<Map<String, dynamic>> _collapseByDate(List<Map<String, dynamic>> rows) {
+  final byDate = <String, List<Map<String, dynamic>>>{};
+  for (final r in rows) {
+    final d = r['date'] as String;
+    byDate.putIfAbsent(d, () => []).add(r);
+  }
+  return byDate.entries.map((e) {
+    final segs = [...e.value]..sort((a, b) =>
+        ((a['checkInAt'] ?? '') as String).compareTo((b['checkInAt'] ?? '') as String));
+    final firstWithIn = segs.firstWhere(
+      (s) => s['checkInAt'] != null,
+      orElse: () => segs.first,
+    );
+    final closed = segs.where((s) => s['checkOutAt'] != null).toList();
+    final lastClosed = closed.isEmpty ? null : closed.last;
+    return <String, dynamic>{
+      'date': e.key,
+      'checkInAt': firstWithIn['checkInAt'],
+      'checkOutAt': lastClosed?['checkOutAt'],
+      // lateness only from the first segment of the day
+      'lateMinutes': firstWithIn['lateMinutes'],
+      // earliness only from the LAST closed segment (intermediate checkouts ignored)
+      'checkOutLateMinutes': lastClosed?['checkOutLateMinutes'],
+      'segmentCount': segs.length,
+    };
+  }).toList();
+}
+
 class AttendanceHistoryScreen extends ConsumerStatefulWidget {
   const AttendanceHistoryScreen({super.key});
 
@@ -192,12 +223,14 @@ class _DailyTable extends ConsumerWidget {
     final recs = ref.watch(attMonthRecords((year: year, month: month)));
     final credits = ref.watch(attCredits(year));
     return recs.when(
-      data: (rows) {
-        if (rows.isEmpty) return _empty(l);
+      data: (rawRows) {
+        if (rawRows.isEmpty) return _empty(l);
         final cMap = <String, int>{};
         for (final c in credits.value ?? []) {
           cMap[c['date']] = (cMap[c['date']] ?? 0) + (c['minutes'] as int);
         }
+        // Multi-segment: collapse N segments per day into one row before rendering.
+        final rows = _collapseByDate(rawRows);
         rows.sort((a, b) => (b['date'] as String).compareTo(a['date'] as String));
         return ListView.separated(
           itemCount: rows.length,
@@ -205,6 +238,7 @@ class _DailyTable extends ConsumerWidget {
           itemBuilder: (_, i) {
             final r = rows[i];
             final eff = _effective(r, cMap);
+            final segs = (r['segmentCount'] as int?) ?? 1;
             final missingCol = eff < _DAILY_GRACE ? T.stGreenFg : eff == _DAILY_GRACE ? T.stYellowFg : T.stRedFg;
             final pillKind = eff > _DAILY_GRACE ? PillKind.dailyLate : eff > 0 ? PillKind.withinGrace : PillKind.present;
             final pillText = eff > _DAILY_GRACE ? l.pillDailyLate : eff > 0 ? l.pillWithinGrace : l.pillPresent;
@@ -230,9 +264,17 @@ class _DailyTable extends ConsumerWidget {
                           const Icon(Icons.arrow_forward, size: 12, color: T.ink400),
                           const SizedBox(width: 6),
                           NumText(_time(r['checkOutAt']), style: const TextStyle(fontWeight: FontWeight.w600, color: T.ink900, fontSize: 14)),
+                          if (segs > 1) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(color: T.pulseBlue50, borderRadius: BorderRadius.circular(8)),
+                              child: NumText('$segs', style: const TextStyle(color: T.pulseBlue, fontWeight: FontWeight.w700, fontSize: 11)),
+                            ),
+                          ],
                         ]),
                         const SizedBox(height: 4),
-                        NumText('${eff} ${l.minutes(0).split(' ').last}', style: TextStyle(color: missingCol, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        NumText('$eff ${l.minutes(0).split(' ').last}', style: TextStyle(color: missingCol, fontWeight: FontWeight.w700, fontSize: 12.5)),
                       ],
                     ),
                   ),
@@ -277,11 +319,14 @@ class _MonthlyTable extends ConsumerWidget {
     final recs = ref.watch(attYearRecords(year));
     final credits = ref.watch(attCredits(year));
     return recs.when(
-      data: (rows) {
+      data: (rawRows) {
         final cMap = <String, int>{};
         for (final c in credits.value ?? []) {
           cMap[c['date']] = (cMap[c['date']] ?? 0) + (c['minutes'] as int);
         }
+        // Multi-segment: collapse N segments per date into one row before aggregating,
+        // otherwise late minutes get counted per-segment instead of per-day.
+        final rows = _collapseByDate(rawRows);
         // Aggregate per month
         final byMonth = List.generate(12, (_) => {'days': 0, 'missing': 0, 'lateDays': 0});
         for (final r in rows) {
