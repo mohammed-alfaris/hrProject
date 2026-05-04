@@ -88,15 +88,17 @@ function collapseByDate(rows: AttendanceRecord[]): AttendanceRecord[] {
     const sorted = [...segs].sort((a, b) =>
       (a.checkInAt ?? '').localeCompare(b.checkInAt ?? ''))
     const firstWithIn = sorted.find(r => r.checkInAt) ?? sorted[0]
-    const closed = sorted.filter(r => r.checkOutAt)
-    const lastClosed = closed[closed.length - 1]
+    // Use the LATEST segment by checkInAt — if it's open, the employee is currently
+    // at work and no early-checkout penalty should apply yet.
+    const lastSeg = sorted[sorted.length - 1]
+    const isCurrentlyOpen = !lastSeg.checkOutAt
     return {
       ...firstWithIn,
       date,
       checkInAt: firstWithIn.checkInAt,
-      checkOutAt: lastClosed?.checkOutAt,
+      checkOutAt: isCurrentlyOpen ? undefined : lastSeg.checkOutAt,
       lateMinutes: firstWithIn.lateMinutes ?? null,
-      checkOutLateMinutes: lastClosed?.checkOutLateMinutes ?? null,
+      checkOutLateMinutes: isCurrentlyOpen ? null : (lastSeg.checkOutLateMinutes ?? null),
     }
   })
 }

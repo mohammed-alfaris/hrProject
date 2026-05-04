@@ -71,16 +71,18 @@ List<Map<String, dynamic>> _collapseByDate(List<Map<String, dynamic>> rows) {
       (s) => s['checkInAt'] != null,
       orElse: () => segs.first,
     );
-    final closed = segs.where((s) => s['checkOutAt'] != null).toList();
-    final lastClosed = closed.isEmpty ? null : closed.last;
+    // Use the LATEST segment (by checkInAt) — if it's open, the employee is currently
+    // at work and no early-checkout penalty should apply yet.
+    final lastSeg = segs.last;
+    final isCurrentlyOpen = lastSeg['checkOutAt'] == null;
     return <String, dynamic>{
       'date': e.key,
       'checkInAt': firstWithIn['checkInAt'],
-      'checkOutAt': lastClosed?['checkOutAt'],
+      'checkOutAt': isCurrentlyOpen ? null : lastSeg['checkOutAt'],
       // lateness only from the first segment of the day
       'lateMinutes': firstWithIn['lateMinutes'],
-      // earliness only from the LAST closed segment (intermediate checkouts ignored)
-      'checkOutLateMinutes': lastClosed?['checkOutLateMinutes'],
+      // If still on the clock, don't penalize for "early checkout" yet.
+      'checkOutLateMinutes': isCurrentlyOpen ? null : lastSeg['checkOutLateMinutes'],
       'segmentCount': segs.length,
     };
   }).toList();
