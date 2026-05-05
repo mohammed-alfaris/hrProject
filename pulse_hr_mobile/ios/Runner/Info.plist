@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
 </dict>
 </plist>
