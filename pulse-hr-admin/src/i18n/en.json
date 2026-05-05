@@ -437,21 +437,64 @@
       "expand": "Show details",
       "collapse": "Hide details",
       "title": "Breakdown — {{name}}",
-      "subtitle": "Segments, gaps, credits and the math behind the missing minutes.",
       "noSegments": "No attendance recorded in this period.",
       "noSegmentsDay": "No check-in for this day.",
-      "creditsHeader": "Credits applied ({{count}})",
-      "noCredits": "No credits this day. Any gap or late minute is charged as missing time.",
-      "creditMode": {
-        "leave": "From an approved مغادرة (Personal — annual balance debited)",
-        "work": "From an approved مغادرة (Work — no balance debit)",
-        "salary": "Already settled by salary deduction"
+      "noCredits": "No credits today.",
+      "kpi": {
+        "segments": "Segments",
+        "gap": "Gap",
+        "credits": "Credits",
+        "missing": "Missing",
+        "daysWorked": "Days worked",
+        "totalLate": "Late",
+        "totalGap": "Gap",
+        "totalCredit": "Credits",
+        "totalMissing": "Missing"
       },
-      "segNum": "Segment {{n}}",
-      "gapLabel": "gap between segments",
-      "gapCovered": "covered by an approved مغادرة (no penalty)",
-      "gapNotCovered": "NOT covered — counts as missing time",
-      "monthlyTotals": "Month totals",
+      "section": {
+        "segments": "Segments",
+        "gaps": "Gaps between segments",
+        "credits": "Credits applied",
+        "math": "Calculation",
+        "dayByDay": "Day-by-day",
+        "monthMath": "Month calculation"
+      },
+      "hint": {
+        "segments": "Each check-in / check-out pair",
+        "gapsCovered": "Green = covered by leave, yellow = counts as missing",
+        "credits": "From approved مغادرات that offset gap / late time",
+        "math": "Late + Early + Gap − Credits",
+        "dayByDay": "Per-day rollup; cumulative totals at the bottom",
+        "late":   "first check-in vs WorkStart",
+        "early":  "last check-out vs WorkEnd",
+        "gap":    "sum of inter-segment intervals",
+        "credit": "from approved مغادرات"
+      },
+      "col": {
+        "date": "Date",
+        "segs": "Segs",
+        "checkIn": "In",
+        "checkOut": "Out",
+        "late": "Late",
+        "early": "Early",
+        "gap": "Gap",
+        "credit": "Credit",
+        "missing": "Missing",
+        "between": "Between",
+        "from": "From",
+        "to": "To",
+        "duration": "Duration",
+        "coverage": "Coverage",
+        "source": "Source",
+        "minutes": "Minutes"
+      },
+      "creditMode": {
+        "leave": "Personal مغادرة (annual debited)",
+        "work": "Work مغادرة (no debit)",
+        "salary": "Salary deduction"
+      },
+      "gapCovered": "Covered",
+      "gapNotCovered": "Not covered",
       "calc": {
         "late":         "Late on arrival",
         "early":        "Early on departure",
@@ -461,16 +504,8 @@
         "missing":      "Effective missing",
         "missingMonth": "Effective missing for the month"
       },
-      "hint": {
-        "late":   "first check-in vs WorkStart",
-        "early":  "last check-out vs WorkEnd",
-        "gap":    "sum of inter-segment intervals",
-        "credit": "from approved مغادرات"
-      },
       "tag": {
-        "late":  "{{n}} min late",
-        "early": "{{n}} min early",
-        "open":  "still open (currently at work)"
+        "openShort": "open"
       }
     },
     "gpsStatuses": {
