@@ -64,11 +64,8 @@ int _effective(Map<String, dynamic> r, Map<String, int> creditsByDate) {
 /// Sum of inter-segment gaps for a single day. For consecutive sorted segments
 /// (segN.checkOutAt → segN+1.checkInAt) every non-negative interval is added.
 /// Trailing open segments contribute nothing — there's no checkOutAt to anchor
-/// a gap from.
-///
-/// Each side is floored to its minute before subtracting so the math matches
-/// what's visible in the times column — 10:50 → 10:52 reads as 2 min, not the
-/// raw 1.75 a Duration.inMinutes truncate would yield.
+/// a gap from. Uses Duration.inMinutes which truncates toward zero — a 2:45
+/// wall-clock delta floors to 2 min, matching the admin web's diffMinutes.
 int _gapMinutesForDay(List<Map<String, dynamic>> sortedSegs) {
   if (sortedSegs.length <= 1) return 0;
   var total = 0;
@@ -76,9 +73,7 @@ int _gapMinutesForDay(List<Map<String, dynamic>> sortedSegs) {
     final prevOut = sortedSegs[i - 1]['checkOutAt'] as String?;
     final currIn = sortedSegs[i]['checkInAt'] as String?;
     if (prevOut == null || currIn == null) continue;
-    final prevMin = DateTime.parse(prevOut).millisecondsSinceEpoch ~/ 60000;
-    final currMin = DateTime.parse(currIn).millisecondsSinceEpoch ~/ 60000;
-    final mins = currMin - prevMin;
+    final mins = DateTime.parse(currIn).difference(DateTime.parse(prevOut)).inMinutes;
     if (mins > 0) total += mins;
   }
   return total;

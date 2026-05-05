@@ -78,14 +78,12 @@ function computeExtra(r: AttendanceRecord) {
 }
 
 /**
- * Difference between two ISO timestamps measured in displayed-minute precision —
- * each side is floored to its minute, then subtracted. This matches what users
- * see in the table (10:50 → 10:52 reads as 2 min, not 1.75).
+ * Difference between two ISO timestamps in floored minutes of wall-clock time.
+ * Reverted from the floor-each-side variant per user preference: a 2:45 raw
+ * delta reads as 2 min, not 3.
  */
 function diffMinutes(prevOutIso: string, currInIso: string): number {
-  const prevMin = Math.floor(new Date(prevOutIso).getTime() / 60000)
-  const currMin = Math.floor(new Date(currInIso).getTime() / 60000)
-  return currMin - prevMin
+  return Math.floor((new Date(currInIso).getTime() - new Date(prevOutIso).getTime()) / 60000)
 }
 
 /** Sum of inter-segment gaps for a day. Trailing open segments contribute nothing. */
