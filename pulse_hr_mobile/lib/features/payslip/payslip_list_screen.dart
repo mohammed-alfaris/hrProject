@@ -9,7 +9,10 @@ import '../../shared/widgets/num_text.dart';
 import '../auth/auth_provider.dart';
 import '../employees/employee_repository.dart';
 
-final myPayslipsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => ref.watch(employeeRepoProvider).myPayslipHistory());
+final myPayslipsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(employeeRepoProvider).myPayslipHistory();
+});
 
 class PayslipListScreen extends ConsumerWidget {
   const PayslipListScreen({super.key});

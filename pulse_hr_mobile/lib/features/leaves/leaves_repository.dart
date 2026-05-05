@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api_client.dart';
+import '../auth/auth_provider.dart';
 
 class LeavesRepository {
   final Dio _dio;
@@ -50,5 +51,7 @@ class LeavesRepository {
 final leavesRepoProvider = Provider<LeavesRepository>((ref) => LeavesRepository(ref.watch(dioProvider)));
 
 /// All visible requests — used by the manager/HR inbox to filter to pending-for-me.
-final allLeaveRequestsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) =>
-    ref.watch(leavesRepoProvider).listAll());
+final allLeaveRequestsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(leavesRepoProvider).listAll();
+});

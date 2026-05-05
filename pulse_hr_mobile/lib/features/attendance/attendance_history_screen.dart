@@ -24,6 +24,7 @@ _Period _yearRange(int year) => _Period('$year-01-01', '$year-12-31');
 
 final attMonthRecords = FutureProvider.family<List<Map<String, dynamic>>, ({int year, int month})>(
   (ref, p) {
+    ref.watch(sessionProvider);
     final r = _monthRange(p.year, p.month);
     return ref.watch(attendanceRepoProvider).myRecords(from: r.from, to: r.to);
   },
@@ -31,6 +32,7 @@ final attMonthRecords = FutureProvider.family<List<Map<String, dynamic>>, ({int 
 
 final attYearRecords = FutureProvider.family<List<Map<String, dynamic>>, int>(
   (ref, year) {
+    ref.watch(sessionProvider);
     final r = _yearRange(year);
     return ref.watch(attendanceRepoProvider).myRecords(from: r.from, to: r.to);
   },
@@ -38,6 +40,7 @@ final attYearRecords = FutureProvider.family<List<Map<String, dynamic>>, int>(
 
 final attCredits = FutureProvider.family<List<Map<String, dynamic>>, int>(
   (ref, year) {
+    ref.watch(sessionProvider);
     final r = _yearRange(year);
     return ref.watch(attendanceRepoProvider).myCredits(from: r.from, to: r.to);
   },

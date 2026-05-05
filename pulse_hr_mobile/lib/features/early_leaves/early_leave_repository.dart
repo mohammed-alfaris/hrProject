@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api_client.dart';
+import '../auth/auth_provider.dart';
 
 class EarlyLeaveRepository {
   final Dio _dio;
@@ -46,5 +47,11 @@ class EarlyLeaveRepository {
 
 final earlyLeaveRepoProvider = Provider<EarlyLeaveRepository>((ref) => EarlyLeaveRepository(ref.watch(dioProvider)));
 
-final earlyLeaveMineProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => ref.watch(earlyLeaveRepoProvider).mine());
-final earlyLeavePendingProvider = FutureProvider<List<Map<String, dynamic>>>((ref) => ref.watch(earlyLeaveRepoProvider).pendingForMe());
+final earlyLeaveMineProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(earlyLeaveRepoProvider).mine();
+});
+final earlyLeavePendingProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(earlyLeaveRepoProvider).pendingForMe();
+});

@@ -7,6 +7,11 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(ref.watch(dioProvider), ref.watch(authStorageProvider));
 });
 
+/// Cache-busting counter that bumps on every login and logout. Every user-scoped
+/// FutureProvider watches this so a fresh login wipes out the previous user's
+/// cached `/me/*` data instead of leaking it into the new session.
+final sessionProvider = StateProvider<int>((ref) => 0);
+
 class AuthState {
   final bool loading;
   final Map<String, dynamic>? user;
@@ -38,6 +43,9 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final user = await ref.read(authRepositoryProvider).login(username, password);
       state = AuthState(user: user);
+      // Bump the session counter so every user-scoped FutureProvider that watches
+      // it re-fetches with the new identity (no stale data from the previous user).
+      ref.read(sessionProvider.notifier).state++;
       return true;
     } catch (e) {
       state = AuthState(error: e.toString());
@@ -48,6 +56,8 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> logout() async {
     await ref.read(authRepositoryProvider).logout();
     state = const AuthState();
+    // Same idea on logout — stop the next signed-in user from inheriting our cache.
+    ref.read(sessionProvider.notifier).state++;
   }
 }
 

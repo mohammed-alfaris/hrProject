@@ -11,9 +11,16 @@ import '../attendance/qr_scan_screen.dart';
 import '../employees/employee_repository.dart';
 import '../leaves/leaves_repository.dart';
 
-final homeMeProvider = FutureProvider<Map<String, dynamic>>((ref) => ref.watch(employeeRepoProvider).me());
-final homeBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, int>((ref, year) => ref.watch(leavesRepoProvider).myBalance(year: year));
+final homeMeProvider = FutureProvider<Map<String, dynamic>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(employeeRepoProvider).me();
+});
+final homeBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, int>((ref, year) {
+  ref.watch(sessionProvider);
+  return ref.watch(leavesRepoProvider).myBalance(year: year);
+});
 final homeTodayAttProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
+  ref.watch(sessionProvider);
   final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
   final list = await ref.watch(attendanceRepoProvider).myRecords(from: today, to: today);
   if (list.isEmpty) return null;

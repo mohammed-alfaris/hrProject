@@ -14,10 +14,14 @@ import 'leaves_repository.dart';
 import 'leave_request_sheet.dart';
 import 'leave_review_sheet.dart';
 
-final myBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, int>((ref, year) =>
-    ref.watch(leavesRepoProvider).myBalance(year: year));
-final myRequestsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) =>
-    ref.watch(leavesRepoProvider).myRequests());
+final myBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, int>((ref, year) {
+  ref.watch(sessionProvider);
+  return ref.watch(leavesRepoProvider).myBalance(year: year);
+});
+final myRequestsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(sessionProvider);
+  return ref.watch(leavesRepoProvider).myRequests();
+});
 
 class LeavesScreen extends ConsumerStatefulWidget {
   const LeavesScreen({super.key});
