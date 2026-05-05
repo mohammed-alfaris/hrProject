@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts'
@@ -8,7 +8,7 @@ import { PageHeader } from '../../../components/ui/PageHeader'
 import { Avatar } from '../../../components/ui/Avatar'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { Modal } from '../../../components/ui/Modal'
-import { attendanceService, type AttendanceRecord } from '../../../services/attendance'
+import { attendanceService, type AttendanceRecord, type AttendanceCredit } from '../../../services/attendance'
 import { employeeService, type ApiEmployee } from '../../../services/employees'
 import { leavesService } from '../../../services/leaves'
 import { useUiStore } from '../../../store/uiStore'
@@ -125,7 +125,9 @@ function collapseByDate(rows: AttendanceRecord[]): AttendanceRecord[] {
 
 interface EmpRow {
   employee: ApiEmployee
-  recs: AttendanceRecord[]
+  recs: AttendanceRecord[]            // collapsed (one row per date) — used by table cells
+  rawRecs: AttendanceRecord[]         // un-collapsed segments — used by the Details panel
+  credits: AttendanceCredit[]         // this employee's credits in the period — used by the panel
   missing: number
   extra: number
   net: number
@@ -153,6 +155,11 @@ export function AttendanceLogsPage() {
   const [granularity, setGranularity] = useState<Granularity>('daily')
   const [date, setDate] = useState(TODAY)
   const [departmentId, setDepartmentId] = useState<string>('all')
+  // Which employee row's Details panel is currently expanded (only one at a time
+  // to keep the table readable). Reset whenever the period changes so the panel
+  // doesn't show stale data after switching dates.
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  useEffect(() => { setExpandedId(null) }, [date, granularity, departmentId, tab])
 
   const [adjModal, setAdjModal] = useState<{
     employeeId: string; employeeName: string; period: string; net: number; kind: 'raise' | 'deduction'
@@ -262,13 +269,15 @@ export function AttendanceLogsPage() {
 
   const rows: EmpRow[] = useMemo(() => {
     if (!employeesData) return []
-    const recsByEmp = new Map<string, AttendanceRecord[]>()
+    // Keep the raw, un-collapsed segments for the Details panel; build a parallel
+    // map of collapsed rows for the table cells.
+    const rawByEmp = new Map<string, AttendanceRecord[]>()
     for (const r of (attendanceData?.items ?? [])) {
-      if (!recsByEmp.has(r.employeeId)) recsByEmp.set(r.employeeId, [])
-      recsByEmp.get(r.employeeId)!.push(r)
+      if (!rawByEmp.has(r.employeeId)) rawByEmp.set(r.employeeId, [])
+      rawByEmp.get(r.employeeId)!.push(r)
     }
-    // Multi-segment: collapse each employee's per-date segments into one row.
-    for (const [empId, segs] of recsByEmp) {
+    const recsByEmp = new Map<string, AttendanceRecord[]>()
+    for (const [empId, segs] of rawByEmp) {
       recsByEmp.set(empId, collapseByDate(segs))
     }
     const prevRecsByEmp = new Map<string, AttendanceRecord[]>()
@@ -310,7 +319,12 @@ export function AttendanceLogsPage() {
       .filter(e => departmentId === 'all' || e.department?.id === departmentId)
       .map<EmpRow>(e => {
         const recs = recsByEmp.get(e.id) ?? []
+        const rawRecs = rawByEmp.get(e.id) ?? []
         const empCredits = creditByEmpDay.get(e.id)
+        // Flatten the date→minutes map back to AttendanceCredit-shaped rows for the panel.
+        const credits = (creditsData ?? []).filter(
+          c => c.employeeId === e.id && c.date >= from && c.date <= to,
+        )
         const missing = recs.reduce((s, r) => s + effectiveMissing(r, empCredits), 0)
         const extra = recs.reduce((s, r) => s + computeExtra(r), 0)
         const presentDays = recs.filter(r => r.checkInAt).length
@@ -363,7 +377,7 @@ export function AttendanceLogsPage() {
         })()
 
         return {
-          employee: e, recs, missing, extra, net: extra - missing,
+          employee: e, recs, rawRecs, credits, missing, extra, net: extra - missing,
           presentDays, maxLate, isOnLeave, isAbsent, isLate,
           prevMissing,
           lateDaysCount,
@@ -664,6 +678,7 @@ export function AttendanceLogsPage() {
               <thead>
                 <tr className="bg-surface-container-low border-b border-outline-variant/30">
                   {[
+                    '',                                     // chevron column for Details toggle
                     t('attendance.columns.employee'),
                     t('attendance.columns.department'),
                     ...(granularity === 'daily' ? [t('attendance.columns.checkIn'), t('attendance.columns.checkOut'), t('attendance.columns.gap')] : []),
@@ -671,8 +686,8 @@ export function AttendanceLogsPage() {
                     ...(granularity === 'monthly' ? [t('attendance.columns.lateDays'), t('attendance.columns.prevMonth')] : []),
                     granularity === 'monthly' ? t('attendance.columns.monthStatus') : t('attendance.status'),
                     t('attendance.adj.actions'),
-                  ].map((col) => (
-                    <th key={col} className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
+                  ].map((col, i) => (
+                    <th key={`${i}-${col}`} className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                       {col}
                     </th>
                   ))}
@@ -680,9 +695,25 @@ export function AttendanceLogsPage() {
               </thead>
               <tbody className="divide-y divide-outline-variant/20">
                 {visibleRows.length === 0 ? (
-                  <tr><td colSpan={granularity === 'daily' ? 8 : 7} className="py-12 text-center text-on-surface-variant">{t('attendance.noRecords')}</td></tr>
-                ) : visibleRows.map((r) => (
-                  <tr key={r.employee.id} className="hover:bg-surface-container/40 transition-colors">
+                  <tr><td colSpan={granularity === 'daily' ? 9 : 8} className="py-12 text-center text-on-surface-variant">{t('attendance.noRecords')}</td></tr>
+                ) : visibleRows.map((r) => {
+                  const isExpanded = expandedId === r.employee.id
+                  const colCount = granularity === 'daily' ? 9 : 8
+                  return (
+                  <Fragment key={r.employee.id}>
+                  <tr className="hover:bg-surface-container/40 transition-colors">
+                    <td className="px-2 py-4 text-center">
+                      <button
+                        onClick={() => setExpandedId(isExpanded ? null : r.employee.id)}
+                        className="p-1.5 rounded-md text-on-surface-variant hover:bg-surface-container transition-colors"
+                        aria-label={isExpanded ? t('attendance.details.collapse') : t('attendance.details.expand')}
+                        title={isExpanded ? t('attendance.details.collapse') : t('attendance.details.expand')}
+                      >
+                        <span className="material-symbols-outlined text-xl">
+                          {isExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}
+                        </span>
+                      </button>
+                    </td>
                     <td className="px-4 py-4">
                       <div className="flex items-center justify-center gap-3">
                         <Avatar name={r.employee.displayName} size="sm" />
@@ -734,7 +765,22 @@ export function AttendanceLogsPage() {
                       <RowActionsMenu row={r} granularity={granularity} t={t} onAction={openAdjModal} onMonthlyDeduct={openMonthlyDeductModal} />
                     </td>
                   </tr>
-                ))}
+                  {isExpanded && (
+                    <tr className="bg-surface-container-low/40">
+                      <td colSpan={colCount} className="px-6 py-4">
+                        <DetailsPanel
+                          row={r}
+                          granularity={granularity}
+                          date={date}
+                          isAr={!!isAr}
+                          t={t}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -1177,6 +1223,345 @@ function TopLateCard({ title, items, unitLabel }: {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// DetailsPanel — expandable breakdown shown under an employee row.
+// ────────────────────────────────────────────────────────────────────────────
+
+type TFn = (key: string, opts?: Record<string, unknown>) => string
+
+/** Format an ISO timestamp as HH:mm in the browser's locale (24h, LTR). */
+function fmtTime(iso?: string | null): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+/** Inter-segment gaps for a single sorted-by-checkInAt list. */
+function computeGaps(sorted: AttendanceRecord[]): Array<{ minutes: number; afterIdx: number }> {
+  const gaps: Array<{ minutes: number; afterIdx: number }> = []
+  for (let i = 1; i < sorted.length; i++) {
+    const prevOut = sorted[i - 1].checkOutAt
+    const currIn = sorted[i].checkInAt
+    if (!prevOut || !currIn) continue
+    const mins = Math.floor((new Date(currIn).getTime() - new Date(prevOut).getTime()) / 60000)
+    if (mins > 0) gaps.push({ minutes: mins, afterIdx: i - 1 })
+  }
+  return gaps
+}
+
+/**
+ * Returns true if the gap (prevSeg.checkOutAt → currSeg.checkInAt) overlaps any
+ * approved leave-credit window for the day. We don't have explicit leave time
+ * ranges via the credit row alone, so we heuristically treat ANY same-day credit
+ * as covering. The Math section uses precise totals; this is just for the inline
+ * "covered / not covered" badge.
+ */
+function gapHasCoveringCredit(date: string, credits: AttendanceCredit[]): boolean {
+  return credits.some(c => c.date === date && c.minutes > 0)
+}
+
+function DetailsPanel({
+  row,
+  granularity,
+  date,
+  isAr,
+  t,
+}: {
+  row: EmpRow
+  granularity: Granularity
+  date: string
+  isAr: boolean
+  t: TFn
+}) {
+  // Group raw segments by date, sorted by checkInAt within each date.
+  const segsByDate = useMemo(() => {
+    const map = new Map<string, AttendanceRecord[]>()
+    for (const r of row.rawRecs) {
+      if (!map.has(r.date)) map.set(r.date, [])
+      map.get(r.date)!.push(r)
+    }
+    for (const [d, segs] of map) {
+      map.set(d, [...segs].sort((a, b) => (a.checkInAt ?? '').localeCompare(b.checkInAt ?? '')))
+    }
+    return map
+  }, [row.rawRecs])
+
+  // Daily mode: focus on the selected date only.
+  // Monthly mode: walk every date with at least one segment OR credit, sorted asc.
+  const dates = useMemo(() => {
+    if (granularity === 'daily') return [date]
+    const set = new Set<string>([
+      ...segsByDate.keys(),
+      ...row.credits.map(c => c.date),
+    ])
+    return [...set].sort()
+  }, [granularity, date, segsByDate, row.credits])
+
+  if (dates.length === 0 || (granularity === 'daily' && (segsByDate.get(date)?.length ?? 0) === 0)) {
+    return (
+      <div className="bg-white rounded-lg border border-outline-variant/30 p-5">
+        <p className="text-body-sm text-on-surface-variant">{t('attendance.details.noSegments')}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="bg-white rounded-lg border border-outline-variant/30 p-5 space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex items-baseline justify-between">
+        <h3 className="text-body-md font-semibold text-on-surface">
+          {t('attendance.details.title', { name: row.employee.displayName })}
+        </h3>
+        <p className="text-label-sm text-on-surface-variant">{t('attendance.details.subtitle')}</p>
+      </div>
+
+      <div className="space-y-6">
+        {dates.map(d => (
+          <DayBreakdown
+            key={d}
+            date={d}
+            segs={segsByDate.get(d) ?? []}
+            credits={row.credits.filter(c => c.date === d)}
+            isAr={isAr}
+            t={t}
+            standalone={granularity === 'daily'}
+          />
+        ))}
+      </div>
+
+      {granularity === 'monthly' && (
+        <MonthlyTotals row={row} dates={dates} segsByDate={segsByDate} t={t} />
+      )}
+    </div>
+  )
+}
+
+function DayBreakdown({
+  date,
+  segs,
+  credits,
+  isAr,
+  t,
+  standalone,
+}: {
+  date: string
+  segs: AttendanceRecord[]
+  credits: AttendanceCredit[]
+  isAr: boolean
+  t: TFn
+  standalone: boolean   // true in daily mode → bigger heading; false in monthly
+}) {
+  const sorted = segs   // already sorted by caller
+  const firstSeg = sorted[0]
+  const lastSeg = sorted[sorted.length - 1]
+  const isCurrentlyOpen = lastSeg && !lastSeg.checkOutAt
+
+  const gaps = computeGaps(sorted)
+  const lateMin = Math.max(0, firstSeg?.lateMinutes ?? 0)
+  const earlyMin = isCurrentlyOpen ? 0 : Math.max(0, -(lastSeg?.checkOutLateMinutes ?? 0))
+  const gapMin = gaps.reduce((s, g) => s + g.minutes, 0)
+  const totalCredit = credits.reduce((s, c) => s + c.minutes, 0)
+  const rawMissing = lateMin + earlyMin + gapMin
+  const effective = Math.max(0, rawMissing - totalCredit)
+
+  const dateLabel = new Date(date).toLocaleDateString(isAr ? 'ar' : 'en', {
+    weekday: 'short', month: 'short', day: 'numeric',
+  })
+
+  return (
+    <div className={standalone ? '' : 'border-t border-outline-variant/20 pt-4'}>
+      <h4 className={standalone ? 'text-body-md font-semibold text-on-surface mb-3' : 'text-body-sm font-semibold text-on-surface mb-2'}>
+        {dateLabel}
+      </h4>
+
+      {sorted.length === 0 ? (
+        <p className="text-label-md text-on-surface-variant">{t('attendance.details.noSegmentsDay')}</p>
+      ) : (
+        <div className="space-y-2">
+          {sorted.map((seg, i) => (
+            <Fragment key={seg.id}>
+              <SegmentRow seg={seg} idx={i} isLast={i === sorted.length - 1} t={t} />
+              {gaps.find(g => g.afterIdx === i) && (
+                <GapRow
+                  minutes={gaps.find(g => g.afterIdx === i)!.minutes}
+                  covered={gapHasCoveringCredit(date, credits)}
+                  t={t}
+                />
+              )}
+            </Fragment>
+          ))}
+        </div>
+      )}
+
+      {/* Credits for the day */}
+      <div className="mt-4">
+        <p className="text-label-md font-semibold text-on-surface-variant mb-2">
+          {t('attendance.details.creditsHeader', { count: credits.length })}
+        </p>
+        {credits.length === 0 ? (
+          <p className="text-label-sm text-on-surface-variant ms-2">{t('attendance.details.noCredits')}</p>
+        ) : (
+          <ul className="ms-2 space-y-1">
+            {credits.map(c => (
+              <li key={`${c.date}-${c.minutes}-${c.mode}`} className="text-label-md text-on-surface flex items-center gap-2">
+                <span className="material-symbols-outlined text-base text-success">check_circle</span>
+                <span>
+                  <span className="numeric font-semibold">{c.minutes}</span> {t('attendance.adj.minutes')}
+                  {' · '}
+                  <span className="text-on-surface-variant">{t(`attendance.details.creditMode.${c.mode || 'leave'}`)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Math */}
+      <div className="mt-4 bg-surface-container-low/50 rounded-md p-3 text-label-md">
+        <CalcRow label={t('attendance.details.calc.late')} value={lateMin} hint={t('attendance.details.hint.late')} t={t} />
+        <CalcRow label={t('attendance.details.calc.early')} value={earlyMin} hint={t('attendance.details.hint.early')} t={t} />
+        <CalcRow label={t('attendance.details.calc.gap')} value={gapMin} hint={t('attendance.details.hint.gap')} t={t} />
+        <div className="border-t border-outline-variant/30 my-2" />
+        <CalcRow label={t('attendance.details.calc.raw')} value={rawMissing} bold t={t} />
+        <CalcRow label={t('attendance.details.calc.credit')} value={-totalCredit} hint={t('attendance.details.hint.credit')} t={t} />
+        <div className="border-t border-outline-variant/30 my-2" />
+        <CalcRow
+          label={t('attendance.details.calc.missing')}
+          value={effective}
+          bold
+          color={effective > 5 ? 'error' : effective > 0 ? 'warning' : 'success'}
+          t={t}
+        />
+      </div>
+    </div>
+  )
+}
+
+function SegmentRow({ seg, idx, isLast, t }: { seg: AttendanceRecord; idx: number; isLast: boolean; t: TFn }) {
+  const isOpen = !seg.checkOutAt
+  const late = (idx === 0) ? Math.max(0, seg.lateMinutes ?? 0) : 0
+  const early = (isLast && !isOpen) ? Math.max(0, -(seg.checkOutLateMinutes ?? 0)) : 0
+  const tags: string[] = []
+  if (late > 0) tags.push(t('attendance.details.tag.late', { n: late }))
+  if (early > 0) tags.push(t('attendance.details.tag.early', { n: early }))
+  if (isOpen) tags.push(t('attendance.details.tag.open'))
+
+  return (
+    <div className="flex items-start gap-3 ps-2">
+      <div className="flex flex-col items-center mt-0.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-primary" />
+        {/* vertical connector to next item — drawn even when next is a Gap */}
+        <span className="w-px flex-1 bg-outline-variant/40 mt-1 min-h-[10px]" />
+      </div>
+      <div className="flex-1">
+        <p className="text-body-sm text-on-surface">
+          <span className="font-semibold numeric" dir="ltr">{fmtTime(seg.checkInAt)}</span>
+          <span className="mx-2 text-on-surface-variant">→</span>
+          <span className="font-semibold numeric" dir="ltr">{fmtTime(seg.checkOutAt)}</span>
+          <span className="ms-2 text-label-sm text-on-surface-variant">{t('attendance.details.segNum', { n: idx + 1 })}</span>
+        </p>
+        {tags.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {tags.map((tag, i) => (
+              <span key={i} className="px-2 py-0.5 rounded-full bg-warning/10 text-warning text-label-sm font-medium">{tag}</span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function GapRow({ minutes, covered, t }: { minutes: number; covered: boolean; t: TFn }) {
+  return (
+    <div className="flex items-start gap-3 ps-2">
+      <div className="flex flex-col items-center">
+        <span className="w-2.5 h-2.5 rounded-full bg-warning/40" />
+        <span className="w-px flex-1 bg-outline-variant/40 mt-1 min-h-[10px]" />
+      </div>
+      <div className={`flex-1 px-3 py-2 rounded-md text-label-md ${covered ? 'bg-success/5 border border-success/20' : 'bg-warning/5 border border-warning/30'}`}>
+        <p className={covered ? 'text-success' : 'text-warning'}>
+          <span className="font-semibold numeric">{minutes}</span> {t('attendance.adj.minutes')} {t('attendance.details.gapLabel')}
+          {' — '}
+          {covered ? t('attendance.details.gapCovered') : t('attendance.details.gapNotCovered')}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function CalcRow({
+  label, value, hint, bold, color, t,
+}: {
+  label: string
+  value: number
+  hint?: string
+  bold?: boolean
+  color?: 'success' | 'warning' | 'error'
+  t: TFn
+}) {
+  const colorCls =
+    color === 'error' ? 'text-error' :
+    color === 'warning' ? 'text-warning' :
+    color === 'success' ? 'text-success' :
+    'text-on-surface'
+  const sign = value < 0 ? '−' : value > 0 ? '+' : ''
+  const abs = Math.abs(value)
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-0.5">
+      <div className="flex-1">
+        <span className={`${bold ? 'font-semibold' : ''} ${colorCls}`}>{label}</span>
+        {hint && <span className="ms-2 text-label-sm text-on-surface-variant">{hint}</span>}
+      </div>
+      <span className={`numeric ${bold ? 'font-bold' : 'font-semibold'} ${colorCls}`}>
+        {sign}{abs} {t('attendance.adj.minutes')}
+      </span>
+    </div>
+  )
+}
+
+function MonthlyTotals({
+  row, dates, segsByDate, t,
+}: {
+  row: EmpRow
+  dates: string[]
+  segsByDate: Map<string, AttendanceRecord[]>
+  t: TFn
+}) {
+  let totalLate = 0, totalEarly = 0, totalGap = 0
+  for (const d of dates) {
+    const segs = segsByDate.get(d) ?? []
+    if (segs.length === 0) continue
+    const last = segs[segs.length - 1]
+    const isOpen = !last.checkOutAt
+    totalLate += Math.max(0, segs[0]?.lateMinutes ?? 0)
+    totalEarly += isOpen ? 0 : Math.max(0, -(last.checkOutLateMinutes ?? 0))
+    totalGap += computeGaps(segs).reduce((s, g) => s + g.minutes, 0)
+  }
+  const totalCredit = row.credits.reduce((s, c) => s + c.minutes, 0)
+  const rawMissing = totalLate + totalEarly + totalGap
+  const effective = Math.max(0, rawMissing - totalCredit)
+  return (
+    <div className="border-t border-outline-variant/30 pt-4">
+      <h4 className="text-body-md font-semibold text-on-surface mb-2">{t('attendance.details.monthlyTotals')}</h4>
+      <div className="bg-surface-container-low/50 rounded-md p-3 text-label-md">
+        <CalcRow label={t('attendance.details.calc.late')} value={totalLate} t={t} />
+        <CalcRow label={t('attendance.details.calc.early')} value={totalEarly} t={t} />
+        <CalcRow label={t('attendance.details.calc.gap')} value={totalGap} t={t} />
+        <div className="border-t border-outline-variant/30 my-2" />
+        <CalcRow label={t('attendance.details.calc.raw')} value={rawMissing} bold t={t} />
+        <CalcRow label={t('attendance.details.calc.credit')} value={-totalCredit} t={t} />
+        <div className="border-t border-outline-variant/30 my-2" />
+        <CalcRow
+          label={t('attendance.details.calc.missingMonth')}
+          value={effective}
+          bold
+          color={effective > row.monthlyLimit ? 'error' : effective > 0 ? 'warning' : 'success'}
+          t={t}
+        />
+      </div>
     </div>
   )
 }

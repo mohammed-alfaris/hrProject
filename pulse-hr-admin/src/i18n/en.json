@@ -433,6 +433,46 @@
       "monthStatus": "Current Month Result"
     },
     "gapTooltip": "Mid-day absence between segments. The credit-aware Late Minutes already reflect any approved مغادرة that covers this gap.",
+    "details": {
+      "expand": "Show details",
+      "collapse": "Hide details",
+      "title": "Breakdown — {{name}}",
+      "subtitle": "Segments, gaps, credits and the math behind the missing minutes.",
+      "noSegments": "No attendance recorded in this period.",
+      "noSegmentsDay": "No check-in for this day.",
+      "creditsHeader": "Credits applied ({{count}})",
+      "noCredits": "No credits this day. Any gap or late minute is charged as missing time.",
+      "creditMode": {
+        "leave": "From an approved مغادرة (Personal — annual balance debited)",
+        "work": "From an approved مغادرة (Work — no balance debit)",
+        "salary": "Already settled by salary deduction"
+      },
+      "segNum": "Segment {{n}}",
+      "gapLabel": "gap between segments",
+      "gapCovered": "covered by an approved مغادرة (no penalty)",
+      "gapNotCovered": "NOT covered — counts as missing time",
+      "monthlyTotals": "Month totals",
+      "calc": {
+        "late":         "Late on arrival",
+        "early":        "Early on departure",
+        "gap":          "Mid-day gap",
+        "raw":          "Raw missing",
+        "credit":       "Credits offset",
+        "missing":      "Effective missing",
+        "missingMonth": "Effective missing for the month"
+      },
+      "hint": {
+        "late":   "first check-in vs WorkStart",
+        "early":  "last check-out vs WorkEnd",
+        "gap":    "sum of inter-segment intervals",
+        "credit": "from approved مغادرات"
+      },
+      "tag": {
+        "late":  "{{n}} min late",
+        "early": "{{n}} min early",
+        "open":  "still open (currently at work)"
+      }
+    },
     "gpsStatuses": {
       "WithinGeo": "Within Area",
       "OutsideGeo": "Outside Area",
