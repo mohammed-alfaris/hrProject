@@ -427,10 +427,12 @@
       "gpsStatus": "GPS Status",
       "department": "Department",
       "missingMin": "Late Minutes",
+      "gap": "Gap",
       "lateDays": "Late Occurrences (>5 min)",
       "prevMonth": "Previous Month",
       "monthStatus": "Current Month Result"
     },
+    "gapTooltip": "Mid-day absence between segments. The credit-aware Late Minutes already reflect any approved مغادرة that covers this gap.",
     "gpsStatuses": {
       "WithinGeo": "Within Area",
       "OutsideGeo": "Outside Area",

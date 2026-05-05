@@ -49,7 +49,10 @@ final attCredits = FutureProvider.family<List<Map<String, dynamic>>, int>(
 int _missing(Map<String, dynamic> r) {
   final l = (r['lateMinutes'] ?? 0) as int;
   final co = (r['checkOutLateMinutes'] ?? 0) as int;
-  return (l > 0 ? l : 0) + (co < 0 ? -co : 0);
+  // Mid-day gap between segments — covered by AttendanceCredits when an
+  // approved مغادرة exists, charged as missing minutes when it doesn't.
+  final gap = (r['gapMinutes'] ?? 0) as int;
+  return (l > 0 ? l : 0) + (co < 0 ? -co : 0) + gap;
 }
 
 int _effective(Map<String, dynamic> r, Map<String, int> creditsByDate) {
@@ -58,9 +61,27 @@ int _effective(Map<String, dynamic> r, Map<String, int> creditsByDate) {
   return (raw - c).clamp(0, raw);
 }
 
+/// Sum of inter-segment gaps for a single day. For consecutive sorted segments
+/// (segN.checkOutAt → segN+1.checkInAt) every non-negative interval is added.
+/// Trailing open segments contribute nothing — there's no checkOutAt to anchor
+/// a gap from.
+int _gapMinutesForDay(List<Map<String, dynamic>> sortedSegs) {
+  if (sortedSegs.length <= 1) return 0;
+  var total = 0;
+  for (var i = 1; i < sortedSegs.length; i++) {
+    final prevOut = sortedSegs[i - 1]['checkOutAt'] as String?;
+    final currIn = sortedSegs[i]['checkInAt'] as String?;
+    if (prevOut == null || currIn == null) continue;
+    final mins = DateTime.parse(currIn).difference(DateTime.parse(prevOut)).inMinutes;
+    if (mins > 0) total += mins;
+  }
+  return total;
+}
+
 /// Multi-segment: collapse N rows per (employee, date) into one synthetic row whose
-/// lateMinutes comes from the FIRST check-in and checkOutLateMinutes comes from the
-/// LAST closed check-out. A 1-segment day collapses to itself.
+/// lateMinutes comes from the FIRST check-in, checkOutLateMinutes from the LAST
+/// closed check-out, and gapMinutes from the sum of inter-segment intervals. A
+/// 1-segment day collapses to itself with gap=0.
 List<Map<String, dynamic>> _collapseByDate(List<Map<String, dynamic>> rows) {
   final byDate = <String, List<Map<String, dynamic>>>{};
   for (final r in rows) {
@@ -86,6 +107,7 @@ List<Map<String, dynamic>> _collapseByDate(List<Map<String, dynamic>> rows) {
       'lateMinutes': firstWithIn['lateMinutes'],
       // If still on the clock, don't penalize for "early checkout" yet.
       'checkOutLateMinutes': isCurrentlyOpen ? null : lastSeg['checkOutLateMinutes'],
+      'gapMinutes': _gapMinutesForDay(segs),
       'segmentCount': segs.length,
     };
   }).toList();
@@ -244,6 +266,7 @@ class _DailyTable extends ConsumerWidget {
             final r = rows[i];
             final eff = _effective(r, cMap);
             final segs = (r['segmentCount'] as int?) ?? 1;
+            final gap = (r['gapMinutes'] as int?) ?? 0;
             final missingCol = eff < _DAILY_GRACE ? T.stGreenFg : eff == _DAILY_GRACE ? T.stYellowFg : T.stRedFg;
             final pillKind = eff > _DAILY_GRACE ? PillKind.dailyLate : eff > 0 ? PillKind.withinGrace : PillKind.present;
             final pillText = eff > _DAILY_GRACE ? l.pillDailyLate : eff > 0 ? l.pillWithinGrace : l.pillPresent;
@@ -279,7 +302,20 @@ class _DailyTable extends ConsumerWidget {
                           ],
                         ]),
                         const SizedBox(height: 4),
-                        NumText('$eff ${l.minutes(0).split(' ').last}', style: TextStyle(color: missingCol, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        Row(children: [
+                          NumText('$eff ${l.minutes(0).split(' ').last}', style: TextStyle(color: missingCol, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                          if (gap > 0) ...[
+                            const SizedBox(width: 8),
+                            // Inter-segment gap. The credit-aware effective missing on the
+                            // left already reflects whatever the مغادرة covers; this badge
+                            // just exposes the raw mid-day absence so the user sees WHY.
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(color: T.stYellowBg, borderRadius: BorderRadius.circular(8)),
+                              child: NumText('${l.attGap} $gap', style: const TextStyle(color: T.stYellowFg, fontWeight: FontWeight.w700, fontSize: 11)),
+                            ),
+                          ],
+                        ]),
                       ],
                     ),
                   ),

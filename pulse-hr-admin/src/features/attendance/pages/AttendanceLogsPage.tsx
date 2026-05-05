@@ -67,16 +67,35 @@ function previousMonthBounds(date: string): { from: string; to: string } {
 }
 
 function computeMissing(r: AttendanceRecord) {
-  return Math.max(0, r.lateMinutes ?? 0) + Math.max(0, -(r.checkOutLateMinutes ?? 0))
+  return Math.max(0, r.lateMinutes ?? 0)
+       + Math.max(0, -(r.checkOutLateMinutes ?? 0))
+       // Mid-day gaps between segments — covered by AttendanceCredits when an
+       // approved مغادرة exists, charged as missing minutes when it doesn't.
+       + Math.max(0, r.gapMinutes ?? 0)
 }
 function computeExtra(r: AttendanceRecord) {
   return Math.max(0, -(r.lateMinutes ?? 0)) + Math.max(0, r.checkOutLateMinutes ?? 0)
 }
 
+/** Sum of inter-segment gaps for a day. Trailing open segments contribute nothing. */
+function gapMinutesForDay(sortedSegs: AttendanceRecord[]): number {
+  if (sortedSegs.length <= 1) return 0
+  let total = 0
+  for (let i = 1; i < sortedSegs.length; i++) {
+    const prevOut = sortedSegs[i - 1].checkOutAt
+    const currIn = sortedSegs[i].checkInAt
+    if (!prevOut || !currIn) continue
+    const mins = Math.floor((new Date(currIn).getTime() - new Date(prevOut).getTime()) / 60000)
+    if (mins > 0) total += mins
+  }
+  return total
+}
+
 /**
  * Multi-segment: collapse N rows per (employee, date) into one synthetic row whose
- * lateMinutes comes from the FIRST check-in and checkOutLateMinutes from the LAST
- * closed check-out. A 1-segment day collapses to itself.
+ * lateMinutes comes from the FIRST check-in, checkOutLateMinutes from the LAST
+ * closed check-out, and gapMinutes from the sum of inter-segment intervals. A
+ * 1-segment day collapses to itself with gap=0.
  */
 function collapseByDate(rows: AttendanceRecord[]): AttendanceRecord[] {
   const byDate = new Map<string, AttendanceRecord[]>()
@@ -99,6 +118,7 @@ function collapseByDate(rows: AttendanceRecord[]): AttendanceRecord[] {
       checkOutAt: isCurrentlyOpen ? undefined : lastSeg.checkOutAt,
       lateMinutes: firstWithIn.lateMinutes ?? null,
       checkOutLateMinutes: isCurrentlyOpen ? null : (lastSeg.checkOutLateMinutes ?? null),
+      gapMinutes: gapMinutesForDay(sorted),
     }
   })
 }
@@ -646,7 +666,7 @@ export function AttendanceLogsPage() {
                   {[
                     t('attendance.columns.employee'),
                     t('attendance.columns.department'),
-                    ...(granularity === 'daily' ? [t('attendance.columns.checkIn'), t('attendance.columns.checkOut')] : []),
+                    ...(granularity === 'daily' ? [t('attendance.columns.checkIn'), t('attendance.columns.checkOut'), t('attendance.columns.gap')] : []),
                     t('attendance.columns.missingMin'),
                     ...(granularity === 'monthly' ? [t('attendance.columns.lateDays'), t('attendance.columns.prevMonth')] : []),
                     granularity === 'monthly' ? t('attendance.columns.monthStatus') : t('attendance.status'),
@@ -660,7 +680,7 @@ export function AttendanceLogsPage() {
               </thead>
               <tbody className="divide-y divide-outline-variant/20">
                 {visibleRows.length === 0 ? (
-                  <tr><td colSpan={7} className="py-12 text-center text-on-surface-variant">{t('attendance.noRecords')}</td></tr>
+                  <tr><td colSpan={granularity === 'daily' ? 8 : 7} className="py-12 text-center text-on-surface-variant">{t('attendance.noRecords')}</td></tr>
                 ) : visibleRows.map((r) => (
                   <tr key={r.employee.id} className="hover:bg-surface-container/40 transition-colors">
                     <td className="px-4 py-4">
@@ -672,11 +692,18 @@ export function AttendanceLogsPage() {
                     <td className="px-4 py-4 text-center text-on-surface-variant">{(isAr ? r.employee.department?.nameAr : r.employee.department?.nameEn) || r.employee.department?.name || '—'}</td>
                     {granularity === 'daily' && (() => {
                       const rec = r.recs[0]
+                      const gap = rec?.gapMinutes ?? 0
                       const fmt = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : '—'
                       return (
                         <>
                           <td className="px-4 py-4 text-center numeric text-on-surface" dir="ltr">{fmt(rec?.checkInAt)}</td>
                           <td className="px-4 py-4 text-center numeric text-on-surface" dir="ltr">{fmt(rec?.checkOutAt)}</td>
+                          <td
+                            className={`px-4 py-4 text-center numeric ${gap > 0 ? 'text-warning font-medium' : 'text-on-surface-variant'}`}
+                            title={gap > 0 ? t('attendance.gapTooltip') : undefined}
+                          >
+                            {gap > 0 ? `${gap} ${t('attendance.adj.minutes')}` : '—'}
+                          </td>
                         </>
                       )
                     })()}

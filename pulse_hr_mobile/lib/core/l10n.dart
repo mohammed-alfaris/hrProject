@@ -50,6 +50,7 @@ class L {
   String get attCheckIn => isAr ? 'الحضور' : 'Check In';
   String get attCheckOut => isAr ? 'الانصراف' : 'Check Out';
   String get attMissing => isAr ? 'الناقص' : 'Missing';
+  String get attGap => isAr ? 'فجوة' : 'Gap';
   String get attStatus => isAr ? 'الحالة' : 'Status';
   String get noRecords => isAr ? 'لا توجد سجلات' : 'No records';
   String minutes(int n) => isAr ? '$n دقيقة' : '$n min';

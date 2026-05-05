@@ -5,6 +5,9 @@ export interface AttendanceRecord {
   date: string; checkInAt?: string; checkOutAt?: string
   isWithinGeo: boolean; mockGpsFlag: boolean; lateMinutes?: number | null
   checkOutLateMinutes?: number | null; deviceId?: string; ipAddress?: string
+  /** Set only on synthetic rows produced by collapseByDate — sum of inter-segment
+   *  gaps for the day. Raw API segments leave this undefined. */
+  gapMinutes?: number | null
 }
 
 export interface AttendanceResponse {
