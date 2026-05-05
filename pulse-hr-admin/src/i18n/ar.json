@@ -495,12 +495,15 @@
       },
       "gapCovered": "مغطاة",
       "gapNotCovered": "غير مغطاة",
+      "gapPartial": "{{covered}} مغطاة · {{uncovered}} غير مغطاة",
       "calc": {
         "late":         "تأخير عند الحضور",
         "early":        "خروج مبكر",
         "gap":          "فجوة منتصف اليوم",
+        "gapBreakdown": "{{covered}} مغطاة بالمغادرة · {{uncovered}} ما زالت ناقصة",
         "raw":          "الناقص الخام",
         "credit":       "اعتمادات مخصومة",
+        "creditBreakdown": "{{gap}} استُهلكت في الفجوات · {{other}} متبقية للتأخير/الخروج المبكر",
         "missing":      "الناقص الفعلي",
         "missingMonth": "الناقص الفعلي للشهر"
       },

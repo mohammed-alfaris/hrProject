@@ -1265,15 +1265,46 @@ function computeGaps(sorted: AttendanceRecord[]): Array<{ minutes: number; after
   return gaps
 }
 
+type GapCoverage = 'full' | 'partial' | 'none'
+interface AllocatedGap {
+  minutes: number
+  afterIdx: number
+  coveredMinutes: number   // 0 ≤ x ≤ minutes
+  uncoveredMinutes: number // = minutes − coveredMinutes
+  status: GapCoverage
+}
+
 /**
- * Returns true if the gap (prevSeg.checkOutAt → currSeg.checkInAt) overlaps any
- * approved leave-credit window for the day. We don't have explicit leave time
- * ranges via the credit row alone, so we heuristically treat ANY same-day credit
- * as covering. The Math section uses precise totals; this is just for the inline
- * "covered / not covered" badge.
+ * Walks the gaps in chronological order, draining the day's credit pool to
+ * cover each gap's minutes greedily. The total covered cannot exceed the
+ * credit pool, and any leftover credit can still offset late/early minutes
+ * in the final math (handled by the caller).
+ *
+ * This is the honest version of the previous gapHasCoveringCredit heuristic
+ * — gap N now correctly knows whether the credit already got spent on gap N−1.
  */
-function gapHasCoveringCredit(date: string, credits: AttendanceCredit[]): boolean {
-  return credits.some(c => c.date === date && c.minutes > 0)
+function allocateCreditsToGaps(gaps: Array<{ minutes: number; afterIdx: number }>, totalCredit: number): {
+  allocated: AllocatedGap[]
+  creditUsedByGaps: number
+  creditRemaining: number
+} {
+  let remaining = Math.max(0, totalCredit)
+  const allocated: AllocatedGap[] = gaps.map(g => {
+    const covered = Math.min(g.minutes, remaining)
+    remaining -= covered
+    const uncovered = g.minutes - covered
+    return {
+      ...g,
+      coveredMinutes: covered,
+      uncoveredMinutes: uncovered,
+      status: uncovered === 0 ? 'full' : covered > 0 ? 'partial' : 'none',
+    }
+  })
+  return {
+    allocated,
+    creditUsedByGaps: totalCredit - remaining,
+    creditRemaining: remaining,
+  }
 }
 
 function DetailsPanel({
@@ -1366,6 +1397,10 @@ function DailyDetails({
   const earlyMin = isOpen ? 0 : Math.max(0, -(lastSeg?.checkOutLateMinutes ?? 0))
   const gapMin = gaps.reduce((s, g) => s + g.minutes, 0)
   const totalCredit = credits.reduce((s, c) => s + c.minutes, 0)
+  // Credit covers gaps first (the user's natural expectation: "leave covers
+  // the leave window"). Anything left over offsets late/early minutes.
+  const { allocated: allocatedGaps, creditUsedByGaps, creditRemaining } = allocateCreditsToGaps(gaps, totalCredit)
+  const uncoveredGap = allocatedGaps.reduce((s, g) => s + g.uncoveredMinutes, 0)
   const rawMissing = lateMin + earlyMin + gapMin
   const effective = Math.max(0, rawMissing - totalCredit)
 
@@ -1399,7 +1434,7 @@ function DailyDetails({
 
           {gaps.length > 0 && (
             <Section title={t('attendance.details.section.gaps')} hint={t('attendance.details.hint.gapsCovered')}>
-              <GapsTable gaps={gaps} segs={segs} credits={credits} t={t} />
+              <GapsTable gaps={allocatedGaps} segs={segs} t={t} />
             </Section>
           )}
 
@@ -1415,7 +1450,10 @@ function DailyDetails({
               late={lateMin}
               early={earlyMin}
               gap={gapMin}
+              gapCovered={creditUsedByGaps}
+              gapUncovered={uncoveredGap}
               credit={totalCredit}
+              creditRemaining={creditRemaining}
               effective={effective}
               effectiveColor={effective > 5 ? 'error' : effective > 0 ? 'warning' : 'success'}
               effectiveLabel={t('attendance.details.calc.missing')}
@@ -1621,14 +1659,11 @@ function SegmentsTable({ segs, t }: { segs: AttendanceRecord[]; t: TFn }) {
   )
 }
 
-function GapsTable({ gaps, segs, credits, t }: {
-  gaps: Array<{ minutes: number; afterIdx: number }>
+function GapsTable({ gaps, segs, t }: {
+  gaps: AllocatedGap[]
   segs: AttendanceRecord[]
-  credits: AttendanceCredit[]
   t: TFn
 }) {
-  const date = segs[0]?.date ?? ''
-  const covered = gapHasCoveringCredit(date, credits)
   return (
     <table className="w-full text-label-md border border-outline-variant/30 rounded-md overflow-hidden">
       <thead className="bg-surface-container-low/40">
@@ -1644,6 +1679,24 @@ function GapsTable({ gaps, segs, credits, t }: {
         {gaps.map(g => {
           const prev = segs[g.afterIdx]
           const next = segs[g.afterIdx + 1]
+          // Coverage cell adapts to actual allocation: full = green, partial =
+          // a both-toned cell showing covered/uncovered split, none = yellow.
+          const coverageCell =
+            g.status === 'full' ? (
+              <span className="px-2 py-0.5 rounded-full bg-success/10 text-success text-label-sm font-medium">
+                {t('attendance.details.gapCovered')}
+              </span>
+            ) : g.status === 'partial' ? (
+              <span className="px-2 py-0.5 rounded-full bg-warning/10 text-warning text-label-sm font-medium">
+                {t('attendance.details.gapPartial', { covered: g.coveredMinutes, uncovered: g.uncoveredMinutes })}
+              </span>
+            ) : (
+              <span className="px-2 py-0.5 rounded-full bg-warning/10 text-warning text-label-sm font-medium">
+                {t('attendance.details.gapNotCovered')}
+              </span>
+            )
+          // Duration cell tones based on whether ANY of the gap is uncovered.
+          const durationTone = g.uncoveredMinutes === 0 ? 'text-success' : 'text-warning'
           return (
             <tr key={g.afterIdx} className="hover:bg-surface-container/20">
               <td className="px-3 py-2 text-center numeric text-on-surface-variant">
@@ -1651,12 +1704,10 @@ function GapsTable({ gaps, segs, credits, t }: {
               </td>
               <td className="px-3 py-2 text-center numeric text-on-surface" dir="ltr">{fmtTime(prev?.checkOutAt)}</td>
               <td className="px-3 py-2 text-center numeric text-on-surface" dir="ltr">{fmtTime(next?.checkInAt)}</td>
-              <td className="px-3 py-2 text-center numeric font-semibold text-warning">{g.minutes} {t('attendance.adj.minutes')}</td>
-              <td className="px-3 py-2 text-center">
-                {covered
-                  ? <span className="px-2 py-0.5 rounded-full bg-success/10 text-success text-label-sm font-medium">{t('attendance.details.gapCovered')}</span>
-                  : <span className="px-2 py-0.5 rounded-full bg-warning/10 text-warning text-label-sm font-medium">{t('attendance.details.gapNotCovered')}</span>}
+              <td className={`px-3 py-2 text-center numeric font-semibold ${durationTone}`}>
+                {g.minutes} {t('attendance.adj.minutes')}
               </td>
+              <td className="px-3 py-2 text-center">{coverageCell}</td>
             </tr>
           )
         })}
@@ -1688,22 +1739,51 @@ function CreditsTable({ credits, t }: { credits: AttendanceCredit[]; t: TFn }) {
 }
 
 function MathLedger({
-  late, early, gap, credit, effective, effectiveColor, effectiveLabel, t,
+  late, early, gap, gapCovered, gapUncovered, credit, creditRemaining, effective, effectiveColor, effectiveLabel, t,
 }: {
-  late: number; early: number; gap: number; credit: number; effective: number
+  late: number
+  early: number
+  gap: number
+  gapCovered?: number     // credit minutes already absorbed by gaps
+  gapUncovered?: number   // gap minutes still missing after credit allocation
+  credit: number
+  creditRemaining?: number   // credit left after covering gaps (offsets late/early)
+  effective: number
   effectiveColor: 'success' | 'warning' | 'error'
   effectiveLabel: string
   t: TFn
 }) {
   const raw = late + early + gap
+  // When the caller supplies allocation info we render the more honest split
+  // (gap shown alongside its covered/uncovered breakdown). Otherwise fall
+  // back to the simple "Raw − Credit = Effective" form for the monthly totals.
+  const hasAllocation = gapCovered !== undefined && gapUncovered !== undefined && creditRemaining !== undefined
   return (
     <div className="bg-white rounded-md border border-outline-variant/30 p-3 text-label-md">
       <CalcRow label={t('attendance.details.calc.late')} value={late} hint={t('attendance.details.hint.late')} t={t} />
       <CalcRow label={t('attendance.details.calc.early')} value={early} hint={t('attendance.details.hint.early')} t={t} />
-      <CalcRow label={t('attendance.details.calc.gap')} value={gap} hint={t('attendance.details.hint.gap')} t={t} />
+      {hasAllocation ? (
+        <>
+          <CalcRow
+            label={t('attendance.details.calc.gap')}
+            value={gap}
+            hint={gap > 0 ? t('attendance.details.calc.gapBreakdown', { covered: gapCovered, uncovered: gapUncovered }) : t('attendance.details.hint.gap')}
+            t={t}
+          />
+        </>
+      ) : (
+        <CalcRow label={t('attendance.details.calc.gap')} value={gap} hint={t('attendance.details.hint.gap')} t={t} />
+      )}
       <div className="border-t border-outline-variant/30 my-2" />
       <CalcRow label={t('attendance.details.calc.raw')} value={raw} bold t={t} />
-      <CalcRow label={t('attendance.details.calc.credit')} value={-credit} hint={t('attendance.details.hint.credit')} t={t} />
+      <CalcRow
+        label={t('attendance.details.calc.credit')}
+        value={-credit}
+        hint={hasAllocation
+          ? t('attendance.details.calc.creditBreakdown', { gap: gapCovered, other: creditRemaining })
+          : t('attendance.details.hint.credit')}
+        t={t}
+      />
       <div className="border-t border-outline-variant/30 my-2" />
       <CalcRow label={effectiveLabel} value={effective} bold color={effectiveColor} t={t} />
     </div>

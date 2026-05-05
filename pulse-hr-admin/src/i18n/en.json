@@ -495,12 +495,15 @@
       },
       "gapCovered": "Covered",
       "gapNotCovered": "Not covered",
+      "gapPartial": "{{covered}} covered · {{uncovered}} uncovered",
       "calc": {
         "late":         "Late on arrival",
         "early":        "Early on departure",
         "gap":          "Mid-day gap",
+        "gapBreakdown": "{{covered}} covered by leave · {{uncovered}} still missing",
         "raw":          "Raw missing",
         "credit":       "Credits offset",
+        "creditBreakdown": "{{gap}} absorbed by gaps · {{other}} left for late/early",
         "missing":      "Effective missing",
         "missingMonth": "Effective missing for the month"
       },
