@@ -416,20 +416,51 @@ export function AttendanceLogsPage() {
   }, [rows, granularity])
 
   const insights = useMemo(() => {
+    // Group raw segments by (employee, date) so each (employee, day) becomes
+    // ONE bucket entry — not one per segment. Otherwise a day with 6 QR scans
+    // contributes 6 rows, inflating the denominator and trashing the percentages.
     const items = monthAttendance?.items ?? []
+    const segsByEmpDay = new Map<string, AttendanceRecord[]>()
+    for (const r of items) {
+      const key = `${r.employeeId}|${r.date}`
+      if (!segsByEmpDay.has(key)) segsByEmpDay.set(key, [])
+      segsByEmpDay.get(key)!.push(r)
+    }
+
+    // Same-day credits index — for the proper effective-missing calc.
+    const creditByEmpDay = new Map<string, number>()
+    for (const c of (creditsData ?? [])) {
+      if (c.date < monthBounds.from || c.date > monthBounds.to) continue
+      const key = `${c.employeeId}|${c.date}`
+      creditByEmpDay.set(key, (creditByEmpDay.get(key) ?? 0) + c.minutes)
+    }
+
     let bucket0to5 = 0, bucket6to15 = 0, bucketOver15 = 0
     const lateCountByEmp = new Map<string, number>()
-    for (const r of items) {
-      const m = computeMissing(r)
-      if (m === 0) bucket0to5++
-      else if (m <= 5) bucket0to5++
-      else if (m <= 15) bucket6to15++
+    for (const [key, segs] of segsByEmpDay) {
+      const [empId] = key.split('|')
+      const sorted = [...segs].sort((a, b) =>
+        (a.checkInAt ?? '').localeCompare(b.checkInAt ?? ''))
+      const first = sorted[0]
+      const last = sorted[sorted.length - 1]
+      const isOpen = !last.checkOutAt
+      const late  = Math.max(0, first?.lateMinutes ?? 0)
+      const early = isOpen ? 0 : Math.max(0, -(last?.checkOutLateMinutes ?? 0))
+      const gap   = computeGaps(sorted).reduce((s, g) => s + g.minutes, 0)
+      const raw   = late + early + gap
+      const credit = creditByEmpDay.get(key) ?? 0
+      const eff = Math.max(0, raw - credit)
+
+      if (eff <= 5) bucket0to5++
+      else if (eff <= 15) bucket6to15++
       else bucketOver15++
-      if (m > DAILY_GRACE_MIN) {
-        lateCountByEmp.set(r.employeeId, (lateCountByEmp.get(r.employeeId) ?? 0) + 1)
+
+      if (eff > DAILY_GRACE_MIN) {
+        lateCountByEmp.set(empId, (lateCountByEmp.get(empId) ?? 0) + 1)
       }
     }
-    const totalDays = items.length
+
+    const totalDays = segsByEmpDay.size      // unique (employee, date) pairs
     const onTimeDays = bucket0to5
     const adherence = totalDays > 0 ? Math.round((onTimeDays / totalDays) * 100) : 100
 
@@ -446,7 +477,7 @@ export function AttendanceLogsPage() {
       bucket0to5, bucket6to15, bucketOver15, totalDays,
       topLate,
     }
-  }, [monthAttendance, employeesData])
+  }, [monthAttendance, employeesData, creditsData, monthBounds.from, monthBounds.to])
 
   const tabs: { id: Tab; label: string; count: number }[] = [
     { id: 'all', label: t('attendance.tabs2.all'), count: kpis.totalEmployees },
