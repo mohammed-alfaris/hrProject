@@ -77,6 +77,17 @@ function computeExtra(r: AttendanceRecord) {
   return Math.max(0, -(r.lateMinutes ?? 0)) + Math.max(0, r.checkOutLateMinutes ?? 0)
 }
 
+/**
+ * Difference between two ISO timestamps measured in displayed-minute precision —
+ * each side is floored to its minute, then subtracted. This matches what users
+ * see in the table (10:50 → 10:52 reads as 2 min, not 1.75).
+ */
+function diffMinutes(prevOutIso: string, currInIso: string): number {
+  const prevMin = Math.floor(new Date(prevOutIso).getTime() / 60000)
+  const currMin = Math.floor(new Date(currInIso).getTime() / 60000)
+  return currMin - prevMin
+}
+
 /** Sum of inter-segment gaps for a day. Trailing open segments contribute nothing. */
 function gapMinutesForDay(sortedSegs: AttendanceRecord[]): number {
   if (sortedSegs.length <= 1) return 0
@@ -85,7 +96,7 @@ function gapMinutesForDay(sortedSegs: AttendanceRecord[]): number {
     const prevOut = sortedSegs[i - 1].checkOutAt
     const currIn = sortedSegs[i].checkInAt
     if (!prevOut || !currIn) continue
-    const mins = Math.floor((new Date(currIn).getTime() - new Date(prevOut).getTime()) / 60000)
+    const mins = diffMinutes(prevOut, currIn)
     if (mins > 0) total += mins
   }
   return total
@@ -1239,14 +1250,16 @@ function fmtTime(iso?: string | null): string {
   return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-/** Inter-segment gaps for a single sorted-by-checkInAt list. */
+/** Inter-segment gaps for a single sorted-by-checkInAt list. Uses the same
+ *  displayed-minute precision as gapMinutesForDay so the panel and the column
+ *  agree on the totals. */
 function computeGaps(sorted: AttendanceRecord[]): Array<{ minutes: number; afterIdx: number }> {
   const gaps: Array<{ minutes: number; afterIdx: number }> = []
   for (let i = 1; i < sorted.length; i++) {
     const prevOut = sorted[i - 1].checkOutAt
     const currIn = sorted[i].checkInAt
     if (!prevOut || !currIn) continue
-    const mins = Math.floor((new Date(currIn).getTime() - new Date(prevOut).getTime()) / 60000)
+    const mins = diffMinutes(prevOut, currIn)
     if (mins > 0) gaps.push({ minutes: mins, afterIdx: i - 1 })
   }
   return gaps
