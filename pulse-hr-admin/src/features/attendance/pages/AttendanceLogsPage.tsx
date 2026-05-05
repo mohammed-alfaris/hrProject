@@ -1654,6 +1654,14 @@ function KpiChip({ label, value, unit, tone = 'muted' }: {
 
 function SegmentsTable({ segs, t }: { segs: AttendanceRecord[]; t: TFn }) {
   if (segs.length === 0) return <p className="text-label-md text-on-surface-variant">{t('attendance.details.noSegmentsDay')}</p>
+  // Floor wall-clock seconds in each segment to its minute first so the
+  // duration matches "Out − In" the user sees (e.g. 10:44:30 → 10:50:15 = 6).
+  const segDurationMin = (s: AttendanceRecord): number | null => {
+    if (!s.checkInAt || !s.checkOutAt) return null
+    const inMin = Math.floor(new Date(s.checkInAt).getTime() / 60000)
+    const outMin = Math.floor(new Date(s.checkOutAt).getTime() / 60000)
+    return Math.max(0, outMin - inMin)
+  }
   return (
     <table className="w-full text-label-md border border-outline-variant/30 rounded-md overflow-hidden">
       <thead className="bg-surface-container-low/40">
@@ -1661,6 +1669,7 @@ function SegmentsTable({ segs, t }: { segs: AttendanceRecord[]; t: TFn }) {
           <th className="text-center px-3 py-2 font-semibold">#</th>
           <th className="text-center px-3 py-2 font-semibold">{t('attendance.details.col.checkIn')}</th>
           <th className="text-center px-3 py-2 font-semibold">{t('attendance.details.col.checkOut')}</th>
+          <th className="text-center px-3 py-2 font-semibold">{t('attendance.details.col.duration')}</th>
           <th className="text-center px-3 py-2 font-semibold">{t('attendance.details.col.late')}</th>
           <th className="text-center px-3 py-2 font-semibold">{t('attendance.details.col.early')}</th>
         </tr>
@@ -1671,15 +1680,29 @@ function SegmentsTable({ segs, t }: { segs: AttendanceRecord[]; t: TFn }) {
           const isOpen = !s.checkOutAt
           const late = i === 0 ? Math.max(0, s.lateMinutes ?? 0) : 0
           const early = (isLast && !isOpen) ? Math.max(0, -(s.checkOutLateMinutes ?? 0)) : 0
+          const dur = segDurationMin(s)
+          // "Instant" rows (in === out same minute) are the QR scan-in/scan-out
+          // testing pattern. Mute them so real-work rows pop visually.
+          const isInstant = !isOpen && dur === 0
+          const rowCls = isInstant
+            ? 'hover:bg-surface-container/20 text-on-surface-variant/70'
+            : 'hover:bg-surface-container/20'
           return (
-            <tr key={s.id} className="hover:bg-surface-container/20">
-              <td className="px-3 py-2 text-center numeric text-on-surface-variant">{i + 1}</td>
+            <tr key={s.id} className={rowCls}>
+              <td className="px-3 py-2 text-center numeric">{i + 1}</td>
               <td className="px-3 py-2 text-center numeric text-on-surface" dir="ltr">{fmtTime(s.checkInAt)}</td>
               <td className="px-3 py-2 text-center numeric text-on-surface" dir="ltr">
                 {isOpen ? <span className="text-primary text-label-sm">{t('attendance.details.tag.openShort')}</span> : fmtTime(s.checkOutAt)}
               </td>
-              <td className={`px-3 py-2 text-center numeric ${late > 0 ? 'text-warning font-medium' : 'text-on-surface-variant'}`}>{late || '—'}</td>
-              <td className={`px-3 py-2 text-center numeric ${early > 0 ? 'text-warning font-medium' : 'text-on-surface-variant'}`}>{early || '—'}</td>
+              <td className="px-3 py-2 text-center numeric">
+                {isOpen
+                  ? <span className="text-primary">…</span>
+                  : dur === 0
+                    ? <span className="text-on-surface-variant/60 text-label-sm">{t('attendance.details.tag.instant')}</span>
+                    : <span className="text-on-surface font-medium">{dur} {t('attendance.adj.minutes')}</span>}
+              </td>
+              <td className={`px-3 py-2 text-center numeric ${late > 0 ? 'text-warning font-semibold' : 'text-on-surface-variant/60'}`}>{late || '—'}</td>
+              <td className={`px-3 py-2 text-center numeric ${early > 0 ? 'text-warning font-semibold' : 'text-on-surface-variant/60'}`}>{early || '—'}</td>
             </tr>
           )
         })}

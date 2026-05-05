@@ -508,7 +508,8 @@
         "missingMonth": "Effective missing for the month"
       },
       "tag": {
-        "openShort": "open"
+        "openShort": "open",
+        "instant": "instant"
       }
     },
     "gpsStatuses": {

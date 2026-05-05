@@ -508,7 +508,8 @@
         "missingMonth": "الناقص الفعلي للشهر"
       },
       "tag": {
-        "openShort": "مفتوح"
+        "openShort": "مفتوح",
+        "instant": "فوري"
       }
     },
     "gpsStatuses": {
