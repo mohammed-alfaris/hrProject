@@ -16,6 +16,7 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
     public DbSet<PayrollEntry> PayrollEntries => Set<PayrollEntry>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     public DbSet<AttendanceCredit> AttendanceCredits => Set<AttendanceCredit>();
+    public DbSet<QrAttendanceToken> QrAttendanceTokens => Set<QrAttendanceToken>();
     public DbSet<EmployeeShift> EmployeeShifts => Set<EmployeeShift>();
     public DbSet<ManualCheckInRequest> ManualCheckInRequests => Set<ManualCheckInRequest>();
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
@@ -241,6 +242,18 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.HasIndex(x => new { x.EmployeeId, x.Date });
             e.Property(x => x.Mode).HasMaxLength(20);
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // QrAttendanceToken — rotating one-time QR codes for the kiosk check-in flow.
+        mb.Entity<QrAttendanceToken>(e =>
+        {
+            e.ToTable("qr_attendance_tokens");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Token).HasMaxLength(32).IsRequired();
+            e.HasIndex(x => x.Token).IsUnique();
+            // Lookup pattern: "active token for this branch" + cleanup queries by ExpiresAt.
+            e.HasIndex(x => new { x.BranchId, x.ExpiresAt });
+            e.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // LeaveType

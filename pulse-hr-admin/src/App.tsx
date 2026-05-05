@@ -21,6 +21,7 @@ import { TaxSettingsPage } from './features/taxSettings/pages/TaxSettingsPage'
 import { ReportsPage } from './features/reports/pages/ReportsPage'
 import { DepartmentsPage } from './features/departments/pages/DepartmentsPage'
 import { UsersPage } from './features/users/pages/UsersPage'
+import { KioskPage } from './features/kiosk/pages/KioskPage'
 
 // Roles allowed into the admin web at all. Employees + Managers don't have admin access here —
 // they use the mobile app. They land on /no-admin-access after logging in.
@@ -62,6 +63,17 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/no-admin-access" element={<NoAdminAccessPage />} />
+        {/* Kiosk page — full-screen, no AppShell wrapper. SuperAdmin/HRAdmin only. */}
+        <Route
+          path="/kiosk"
+          element={
+            <ProtectedRoute>
+              <RoleRoute allow={['SuperAdmin', 'HRAdmin']}>
+                <KioskPage />
+              </RoleRoute>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/"
           element={

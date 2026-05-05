@@ -8,6 +8,7 @@ import '../../core/tokens.dart';
 import '../../shared/widgets/num_text.dart';
 import '../auth/auth_provider.dart';
 import '../attendance/attendance_repository.dart';
+import '../attendance/qr_scan_screen.dart';
 import '../early_leaves/early_leave_repository.dart';
 import '../employees/employee_repository.dart';
 import '../leaves/leaves_repository.dart';
@@ -221,6 +222,36 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
     }
   }
 
+  /// Open the QR scan screen. On success the screen pops with the server's
+  /// scan response (action / record / extension). We refresh today's segment
+  /// and surface the same extension dialog used by the GPS-only path.
+  Future<void> _scanQr() async {
+    final res = await Navigator.of(context).push<Map<String, dynamic>?>(
+      MaterialPageRoute(builder: (_) => const QrScanScreen()),
+    );
+    if (!mounted || res == null) return;
+
+    widget.onChanged();
+
+    final l = widget.l;
+    final action = (res['action'] as String?) ?? 'checkIn';
+    final record = (res['record'] as Map?)?.cast<String, dynamic>();
+    final iso = action == 'checkOut'
+        ? (record?['checkOutAt'] as String?)
+        : (record?['checkInAt'] as String?);
+    final timeStr = iso == null
+        ? null
+        : (action == 'checkOut' ? l.checkedOutAt(_fmt(iso)) : l.checkedInAt(_fmt(iso)));
+    if (timeStr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(timeStr)));
+    }
+
+    final ext = res['extension'];
+    if (ext is Map && mounted) {
+      await showExtensionDialog(context, ref, ext.cast<String, dynamic>());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = widget.l;
@@ -301,6 +332,23 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
               child: _busy
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
                   : Text(isOpen ? l.tapToCheckOut : l.tapToCheckIn),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Secondary path — kiosk QR scan. Both this and the primary button hit the same
+          // attendance code on the server; QR scan additionally requires a valid kiosk token.
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : _scanQr,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(l.scanQr),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
             ),
           ),
         ],

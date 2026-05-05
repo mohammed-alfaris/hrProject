@@ -26,6 +26,24 @@ class AttendanceRepository {
     final r = await _dio.post('/attendance/check-out', data: {'lat': lat, 'lng': lng});
     return (r.data as Map).cast<String, dynamic>();
   }
+
+  /// Scan a kiosk QR. Server validates token freshness + uniqueness + geofence,
+  /// then runs check-in (new segment) or check-out (close latest open) automatically.
+  /// Response includes optional `extension` payload identical to /attendance/check-in.
+  Future<Map<String, dynamic>> scanQr({
+    required String qrPayload,
+    required double lat,
+    required double lng,
+    String? deviceId,
+  }) async {
+    final r = await _dio.post('/attendance/qr/scan', data: {
+      'qrPayload': qrPayload,
+      'lat': lat,
+      'lng': lng,
+      if (deviceId != null) 'deviceId': deviceId,
+    });
+    return (r.data as Map).cast<String, dynamic>();
+  }
 }
 
 final attendanceRepoProvider = Provider<AttendanceRepository>((ref) => AttendanceRepository(ref.watch(dioProvider)));

@@ -30,6 +30,28 @@ public class AttendanceRecord
 }
 
 /// <summary>
+/// Rotating one-time QR token displayed on the kiosk page at a branch.
+/// Issued by HR/SuperAdmin via /qr/issue (every 5s or on each scan).
+/// Consumed by an authenticated employee via /qr/scan — geofence + uniqueness checked.
+/// Either expires after 60s or becomes used on first valid scan.
+/// </summary>
+public class QrAttendanceToken
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>URL-safe random ~12-char token encoded into the QR payload.</summary>
+    public string Token { get; set; } = string.Empty;
+    public DateTimeOffset IssuedAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset ExpiresAt { get; set; }
+    /// <summary>Set when an admin issues a per-user one-off QR. Null = generic kiosk QR.</summary>
+    public Guid? BoundUserId { get; set; }
+    public Guid? UsedByUserId { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+    /// <summary>The branch the kiosk is at — needed for the geofence check on scan.</summary>
+    public Guid BranchId { get; set; }
+    public Branch? Branch { get; set; }
+}
+
+/// <summary>
 /// Records minutes of lateness already addressed (via salary or leave deduction) on a specific
 /// attendance date. Used by the monthly attendance view to subtract from cumulative missing.
 /// </summary>

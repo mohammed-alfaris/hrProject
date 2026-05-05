@@ -1344,6 +1344,45 @@ namespace PulseHr.Infrastructure.Migrations
                     b.ToTable("payroll_runs", (string)null);
                 });
 
+            modelBuilder.Entity("PulseHr.Domain.Entities.QrAttendanceToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BoundUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UsedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("BranchId", "ExpiresAt");
+
+                    b.ToTable("qr_attendance_tokens", (string)null);
+                });
+
             modelBuilder.Entity("PulseHr.Domain.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1805,6 +1844,17 @@ namespace PulseHr.Infrastructure.Migrations
                     b.Navigation("Employee");
 
                     b.Navigation("PayrollRun");
+                });
+
+            modelBuilder.Entity("PulseHr.Domain.Entities.QrAttendanceToken", b =>
+                {
+                    b.HasOne("PulseHr.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
                 });
 
             modelBuilder.Entity("PulseHr.Domain.Entities.RefreshToken", b =>

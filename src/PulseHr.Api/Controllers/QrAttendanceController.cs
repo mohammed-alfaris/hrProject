@@ -1,0 +1,271 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
+using PulseHr.Api.Localization;
+using PulseHr.Api.Middleware;
+using PulseHr.Api.Resources;
+using PulseHr.Application.Attendance.Services;
+using PulseHr.Domain.Entities;
+using PulseHr.Domain.Enums;
+using PulseHr.Infrastructure.Persistence;
+
+namespace PulseHr.Api.Controllers;
+
+/// <summary>
+/// QR-code attendance kiosk endpoints. The kiosk page (/kiosk on the admin web) calls
+/// /qr/issue every 5s to get a fresh rotating token. The mobile app calls /qr/scan with
+/// the scanned payload + GPS — server validates token freshness + uniqueness +
+/// geofence, then runs the same multi-segment check-in/out + reconciliation logic as
+/// AttendanceController.
+/// </summary>
+[ApiController]
+[Route("api/v1/attendance/qr")]
+[Authorize]
+public class QrAttendanceController(
+    PulseHrDbContext db,
+    GeofenceService geo,
+    IStringLocalizer<SharedResources> loc) : ControllerBase
+{
+    public record IssueRequest(Guid BranchId, Guid? BoundUserId);
+    public record ScanRequest(string QrPayload, double Lat, double Lng, string? DeviceId);
+
+    private const int TokenLifetimeSeconds = 60;
+    private const string PayloadVersion = "PHRQR1";
+
+    private static int MinutesBetween(TimeOnly later, TimeOnly earlier) =>
+        (later.Hour * 60 + later.Minute) - (earlier.Hour * 60 + earlier.Minute);
+
+    private static string NewTokenString()
+    {
+        // 9 bytes → 12 Base64-URL chars after padding strip
+        Span<byte> bytes = stackalloc byte[9];
+        RandomNumberGenerator.Fill(bytes);
+        return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+    }
+
+    /// <summary>
+    /// Kiosk poll: rotates the active token for this branch and returns a fresh one.
+    /// Any previous unused active token for the branch is invalidated (ExpiresAt = now)
+    /// so the kiosk can only ever display ONE valid QR per branch at a time.
+    /// </summary>
+    [HttpPost("issue")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> Issue([FromBody] IssueRequest req)
+    {
+        var branch = await db.Branches.FindAsync(req.BranchId);
+        if (branch == null) return NotFound(new { error = "BranchNotFound" });
+
+        var now = DateTimeOffset.UtcNow;
+
+        // Rotate out: invalidate any active unused tokens for this branch.
+        var stale = await db.QrAttendanceTokens
+            .Where(t => t.BranchId == req.BranchId && t.UsedAt == null && t.ExpiresAt > now)
+            .ToListAsync();
+        foreach (var s in stale) s.ExpiresAt = now;
+
+        var fresh = new QrAttendanceToken
+        {
+            Token = NewTokenString(),
+            IssuedAt = now,
+            ExpiresAt = now.AddSeconds(TokenLifetimeSeconds),
+            BranchId = req.BranchId,
+            BoundUserId = req.BoundUserId,
+        };
+        db.QrAttendanceTokens.Add(fresh);
+        await db.SaveChangesAsync();
+
+        var qrPayload = $"{PayloadVersion}|{fresh.Token}|{fresh.IssuedAt.ToUnixTimeMilliseconds()}|{(fresh.BoundUserId?.ToString() ?? "")}";
+
+        return Ok(new
+        {
+            token = fresh.Token,
+            issuedAt = fresh.IssuedAt,
+            expiresAt = fresh.ExpiresAt,
+            qrPayload,
+        });
+    }
+
+    /// <summary>
+    /// Mobile scans the kiosk QR with their camera. Validates token + geofence then
+    /// runs the same check-in (open new segment) or check-out (close latest open) logic
+    /// as AttendanceController, including smart مغادرة reconciliation.
+    /// </summary>
+    [HttpPost("scan")]
+    public async Task<IActionResult> Scan([FromBody] ScanRequest req)
+    {
+        var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var user = await db.AppUsers.FindAsync(userId);
+        if (user?.EmployeeId == null) return Forbid();
+        var employeeId = user.EmployeeId.Value;
+
+        // 1. Parse payload
+        var parts = (req.QrPayload ?? "").Split('|');
+        if (parts.Length < 2 || parts[0] != PayloadVersion || string.IsNullOrWhiteSpace(parts[1]))
+            return BadRequest(new { error = "InvalidQrFormat" });
+        var tokenStr = parts[1];
+
+        // 2. Look up token
+        var token = await db.QrAttendanceTokens
+            .Include(t => t.Branch)
+            .FirstOrDefaultAsync(t => t.Token == tokenStr);
+        if (token == null) return NotFound(new { error = "QrNotFound" });
+
+        // 3. Validate state (ordering matters for correct error reporting)
+        var now = DateTimeOffset.UtcNow;
+        if (token.UsedAt != null)
+            return Conflict(new { error = "QrAlreadyUsed" });
+        if (token.ExpiresAt <= now)
+            return StatusCode(StatusCodes.Status410Gone, new { error = "QrExpired" });
+        if (token.BoundUserId != null && token.BoundUserId != userId)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "QrNotForYou" });
+
+        // 4. Geofence — check caller's GPS against the token's branch (the kiosk location)
+        if (token.Branch == null)
+            return StatusCode(StatusCodes.Status500InternalServerError, new { error = "BranchMissing" });
+        var inGeo = geo.IsWithinRadius(req.Lat, req.Lng,
+            (double)token.Branch.Latitude, (double)token.Branch.Longitude,
+            token.Branch.RadiusMeters);
+        if (!inGeo)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "OutsideGeofence" });
+
+        // 5. Mark token consumed (will SaveChanges below in same transaction as the attendance row)
+        token.UsedAt = now;
+        token.UsedByUserId = userId;
+
+        // 6. Decide check-in vs check-out based on whether an open segment exists today.
+        var employee = await db.Employees
+            .Include(e => e.Department)
+            .FirstAsync(e => e.Id == employeeId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var openRow = await db.AttendanceRecords
+            .Where(a => a.EmployeeId == employeeId && a.Date == today && a.CheckOutAt == null)
+            .OrderByDescending(a => a.CheckInAt)
+            .FirstOrDefaultAsync();
+
+        var jordanTime = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(3));
+        var nowTimeOnly = TimeOnly.FromTimeSpan(jordanTime.TimeOfDay);
+
+        string action;
+        AttendanceRecord record;
+        object? extension = null;
+
+        if (openRow != null)
+        {
+            // CHECK-OUT path — close the latest open segment.
+            openRow.CheckOutAt = now;
+            openRow.CheckOutLat = (decimal)req.Lat;
+            openRow.CheckOutLng = (decimal)req.Lng;
+            if (employee.Department?.WorkEndTime is { } workEnd)
+                openRow.CheckOutLateMinutes = MinutesBetween(nowTimeOnly, workEnd);
+            record = openRow;
+            action = "checkOut";
+        }
+        else
+        {
+            // CHECK-IN path — new segment.
+            var hasAnyToday = await db.AttendanceRecords
+                .AnyAsync(a => a.EmployeeId == employeeId && a.Date == today);
+            int? lateMinutes = (!hasAnyToday && employee.Department?.WorkStartTime is { } ws)
+                ? MinutesBetween(nowTimeOnly, ws) : null;
+
+            record = new AttendanceRecord
+            {
+                EmployeeId = employeeId,
+                Date = today,
+                CheckInAt = now,
+                CheckInLat = (decimal)req.Lat,
+                CheckInLng = (decimal)req.Lng,
+                BranchId = token.BranchId,
+                IsWithinGeo = true,   // we just validated against this branch
+                MockGpsFlag = false,
+                LateMinutes = lateMinutes,
+                DeviceId = req.DeviceId,
+                SourceEarlyLeaveRequestId = null,
+            };
+            db.AttendanceRecords.Add(record);
+
+            // Smart مغادرة reconciliation — same as AttendanceController.CheckIn.
+            var lastApproved = await db.EarlyLeaveRequests
+                .Include(r => r.Employee)
+                .Where(r => r.EmployeeId == employeeId
+                         && r.Date == today
+                         && r.Status == EarlyLeaveStatus.Approved
+                         && r.StartTime <= nowTimeOnly)
+                .OrderByDescending(r => r.StartTime)
+                .FirstOrDefaultAsync();
+
+            if (lastApproved != null)
+            {
+                var deltaMin = MinutesBetween(nowTimeOnly, lastApproved.EndTime);
+                const int tolerance = 2;
+                if (deltaMin < -tolerance)
+                {
+                    await ShrinkApprovedEarlyLeaveAsync(lastApproved, newEndTime: nowTimeOnly);
+                }
+                else if (deltaMin > tolerance)
+                {
+                    extension = new
+                    {
+                        sourceRequestId = lastApproved.Id,
+                        extraMinutes = deltaMin,
+                        suggestedStartTime = lastApproved.EndTime.ToString("HH:mm"),
+                        suggestedEndTime = nowTimeOnly.ToString("HH:mm"),
+                        kind = lastApproved.Kind.ToString(),
+                    };
+                }
+            }
+            action = "checkIn";
+        }
+
+        await db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            action,
+            record = new
+            {
+                record.Id,
+                record.CheckInAt,
+                record.CheckOutAt,
+                record.IsWithinGeo,
+                record.MockGpsFlag,
+                record.LateMinutes,
+                record.CheckOutLateMinutes,
+            },
+            extension,
+        });
+    }
+
+    /// <summary>
+    /// Mirrors AttendanceController.ShrinkApprovedEarlyLeaveAsync — kept inline here
+    /// so the auto-shrink runs in the same EF transaction as the QR-driven check-in.
+    /// </summary>
+    private async Task ShrinkApprovedEarlyLeaveAsync(EarlyLeaveRequest req, TimeOnly newEndTime)
+    {
+        var newMinutes = MinutesBetween(newEndTime, req.StartTime);
+        var diff = req.Minutes - newMinutes;
+        if (diff <= 0) return;
+
+        req.EndTime = newEndTime;
+        req.Minutes = newMinutes;
+
+        if (req.Kind == EarlyLeaveKind.Personal)
+        {
+            var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                .FirstOrDefaultAsync(b => b.EmployeeId == req.EmployeeId
+                                       && b.LeaveType!.Code == "ANNUAL"
+                                       && b.Year == req.Date.Year);
+            if (bal != null) bal.UsedHours -= diff / 60m;
+        }
+
+        var mode = req.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+        var credit = await db.AttendanceCredits
+            .Where(c => c.EmployeeId == req.EmployeeId && c.Date == req.Date && c.Mode == mode)
+            .OrderByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
+        if (credit != null) credit.Minutes = newMinutes;
+    }
+}

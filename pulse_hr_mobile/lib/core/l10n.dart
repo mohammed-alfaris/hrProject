@@ -37,6 +37,7 @@ class L {
   String get geofenceOutside => isAr ? 'خارج النطاق' : 'Outside area';
   String get geofenceMock => isAr ? 'تم اكتشاف GPS وهمي' : 'Mock GPS detected';
   String get permissionNeeded => isAr ? 'يرجى تفعيل خدمة الموقع' : 'Location permission needed';
+  String get scanQr => isAr ? 'مسح رمز QR' : 'Scan QR';
   String get grantPermission => isAr ? 'تفعيل' : 'Enable';
   String get todaysStatus => isAr ? 'حالة اليوم' : "Today's status";
   String get monthlyMissing => isAr ? 'دقائق التأخير الشهرية' : 'Monthly late minutes';
