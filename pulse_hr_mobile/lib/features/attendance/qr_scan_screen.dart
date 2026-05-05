@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -67,12 +68,48 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e.toString().replaceAll('Exception: ', '');
+        _error = _friendlyError(e, L(ref.read(localeProvider)));
       });
       // Re-arm scanner so the user can try again (move closer, get a fresh QR).
       await Future.delayed(const Duration(milliseconds: 800));
       if (mounted) await _controller.start();
     }
+  }
+
+  /// Map server error codes (returned by /attendance/qr/scan as `{ "error": "..." }`)
+  /// to a localized message. Falls back to a generic message for unknown errors so the
+  /// user never sees the raw Dio exception text.
+  String _friendlyError(Object e, L l) {
+    if (e is DioException) {
+      final data = e.response?.data;
+      final code = (data is Map ? data['error'] : null)?.toString();
+      switch (code) {
+        case 'InvalidQrFormat':
+          return l.isAr ? 'رمز QR غير صالح' : 'Invalid QR format';
+        case 'QrNotFound':
+          return l.isAr ? 'رمز QR غير معروف' : 'QR not recognized';
+        case 'QrAlreadyUsed':
+          return l.isAr ? 'تم استخدام هذا الرمز بالفعل' : 'QR already used';
+        case 'QrExpired':
+          return l.isAr ? 'انتهت صلاحية الرمز، امسح الرمز الجديد' : 'QR expired, scan the new code';
+        case 'QrNotForYou':
+          return l.isAr ? 'هذا الرمز ليس مخصصاً لك' : 'This QR is not for you';
+        case 'OutsideGeofence':
+          return l.isAr ? 'أنت خارج نطاق الفرع' : 'You are outside the branch area';
+        case 'BranchMissing':
+          return l.isAr ? 'إعدادات الفرع غير مكتملة' : 'Branch configuration incomplete';
+      }
+      switch (e.response?.statusCode) {
+        case 403:
+          return l.isAr
+              ? 'غير مصرح — تأكد من أن حسابك مرتبط بموظف'
+              : 'Forbidden — make sure your account is linked to an employee';
+        case 401:
+          return l.isAr ? 'انتهت جلسة الدخول' : 'Session expired, please sign in again';
+      }
+      return l.isAr ? 'تعذر الاتصال بالخادم' : 'Server error';
+    }
+    return e.toString().replaceAll('Exception: ', '');
   }
 
   @override

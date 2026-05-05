@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/l10n.dart';
@@ -9,7 +8,6 @@ import '../../shared/widgets/num_text.dart';
 import '../auth/auth_provider.dart';
 import '../attendance/attendance_repository.dart';
 import '../attendance/qr_scan_screen.dart';
-import '../early_leaves/early_leave_repository.dart';
 import '../employees/employee_repository.dart';
 import '../leaves/leaves_repository.dart';
 
@@ -126,105 +124,11 @@ class _CheckInCard extends ConsumerStatefulWidget {
 }
 
 class _CheckInCardState extends ConsumerState<_CheckInCard> {
-  bool _busy = false;
-  String? _error;
-  String? _geofence;  // 'within' | 'outside' | 'mock' | null
-
-  Future<void> _act() async {
-    setState(() { _busy = true; _error = null; });
-    try {
-      // Permissions
-      final perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        final asked = await Geolocator.requestPermission();
-        if (asked == LocationPermission.denied || asked == LocationPermission.deniedForever) {
-          throw Exception(widget.l.permissionNeeded);
-        }
-      }
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        throw Exception(widget.l.permissionNeeded);
-      }
-      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
-
-      final repo = ref.read(attendanceRepoProvider);
-      final today = widget.today;
-      // Multi-segment: if the latest segment is still open (no checkOutAt) → check out;
-      // otherwise → check in (creates a new segment).
-      final isOpen = today != null && today['checkInAt'] != null && today['checkOutAt'] == null;
-      final res = isOpen
-          ? await repo.checkOut(lat: pos.latitude, lng: pos.longitude)
-          : await repo.checkIn(lat: pos.latitude, lng: pos.longitude);
-
-      if (res['mockGpsFlag'] == true) _geofence = 'mock';
-      else if (res['isWithinGeo'] == false) _geofence = 'outside';
-      else _geofence = 'within';
-
-      // Smart مغادرة reconciliation: if check-in returned an `extension` payload, the
-      // employee returned LATE from an approved مغادرة. Prompt them to file an
-      // extension request so the extra minutes don't count as missing.
-      final ext = res['extension'];
-      if (!isOpen && ext is Map && mounted) {
-        await _promptExtension(ext.cast<String, dynamic>());
-      }
-
-      widget.onChanged();
-    } catch (e) {
-      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _promptExtension(Map<String, dynamic> ext) async {
-    final l = widget.l;
-    final extra = ext['extraMinutes'] as int;
-    final start = ext['suggestedStartTime'] as String;
-    final end = ext['suggestedEndTime'] as String;
-    final kind = (ext['kind'] as String?) ?? 'Personal';
-    final src = ext['sourceRequestId']?.toString();
-
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(l.isAr ? 'تأخرت $extra دقيقة على المغادرة' : 'You returned $extra min late'),
-        content: Text(l.isAr
-            ? 'بدون طلب إضافي ستُحسب هذه الدقائق كتأخّر. هل تريد تقديم طلب مغادرة إضافي ($start → $end)؟'
-            : "Without an extension request, these minutes count as late. Submit a new مغادرة ($start → $end)?"),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(c).pop(false), child: Text(l.isAr ? 'تجاهل' : 'Ignore')),
-          ElevatedButton(onPressed: () => Navigator.of(c).pop(true), child: Text(l.isAr ? 'إرسال طلب' : 'Submit')),
-        ],
-      ),
-    );
-
-    if (accepted == true) {
-      try {
-        final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-        await ref.read(earlyLeaveRepoProvider).submit(
-          date: today,
-          startTime: '$start:00',
-          endTime: '$end:00',
-          kind: kind,
-          reason: src == null ? 'Auto-extension' : 'Auto-extension from $src',
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(l.isAr ? 'تم إرسال طلب الإضافة' : 'Extension request submitted'),
-          ));
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
-          ));
-        }
-      }
-    }
-  }
-
-  /// Open the QR scan screen. On success the screen pops with the server's
-  /// scan response (action / record / extension). We refresh today's segment
-  /// and surface the same extension dialog used by the GPS-only path.
+  /// Open the QR scan screen — the only path for check-in/out. The screen
+  /// itself handles the camera, GPS, busy/error states; on success it pops
+  /// with the server's scan response (action / record / extension). We then
+  /// refresh today's segment and surface the late-return extension dialog
+  /// when the response includes one.
   Future<void> _scanQr() async {
     final res = await Navigator.of(context).push<Map<String, dynamic>?>(
       MaterialPageRoute(builder: (_) => const QrScanScreen()),
@@ -302,52 +206,20 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
           ],
           const SizedBox(height: 18),
 
-          if (_geofence != null) Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(children: [
-              Icon(_geofence == 'within' ? Icons.gps_fixed : (_geofence == 'mock' ? Icons.gps_off : Icons.location_off),
-                color: _geofence == 'within' ? Colors.white : T.pulsePeach, size: 18),
-              const SizedBox(width: 6),
-              Text(_geofence == 'within' ? l.geofenceWithin : (_geofence == 'mock' ? l.geofenceMock : l.geofenceOutside),
-                style: TextStyle(color: _geofence == 'within' ? Colors.white : T.pulsePeach, fontSize: 12.5, fontWeight: FontWeight.w600)),
-            ]),
-          ),
-
-          if (_error != null) Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text(_error!, style: const TextStyle(color: T.pulsePeach, fontSize: 12.5)),
-          ),
-
-          // Multi-segment: button is always shown — Check Out when a segment is open,
-          // Check In otherwise (start a new segment, or first segment of the day).
+          // Sole check-in/out path — opens the QR scanner. The kiosk QR + the
+          // employee's GPS together prove physical presence; both are validated
+          // server-side before a segment is opened/closed.
           SizedBox(
             width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _busy ? null : _act,
+            child: ElevatedButton.icon(
+              onPressed: _scanQr,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(isOpen ? l.tapToCheckOut : l.tapToCheckIn),
               style: ElevatedButton.styleFrom(
                 backgroundColor: T.pulseOrange,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
-              ),
-              child: _busy
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
-                  : Text(isOpen ? l.tapToCheckOut : l.tapToCheckIn),
-            ),
-          ),
-          const SizedBox(height: 10),
-          // Secondary path — kiosk QR scan. Both this and the primary button hit the same
-          // attendance code on the server; QR scan additionally requires a valid kiosk token.
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _busy ? null : _scanQr,
-              icon: const Icon(Icons.qr_code_scanner),
-              label: Text(l.scanQr),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 14),
               ),
             ),
           ),
