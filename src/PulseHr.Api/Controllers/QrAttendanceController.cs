@@ -47,6 +47,23 @@ public class QrAttendanceController(
     }
 
     /// <summary>
+    /// Public kiosk-friendly listing of branches. Returns just enough for the dropdown
+    /// (id + names). Marked AllowAnonymous so the kiosk page can render without an
+    /// HR account being logged in on the entrance display.
+    /// </summary>
+    [HttpGet("branches")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Branches()
+    {
+        var branches = await db.Branches
+            .Where(b => b.IsActive)
+            .OrderBy(b => b.NameEn)
+            .Select(b => new { b.Id, b.NameEn, b.NameAr })
+            .ToListAsync();
+        return Ok(branches);
+    }
+
+    /// <summary>
     /// Kiosk poll: idempotent. If the branch already has an active unconsumed token
     /// with the same binding, returns it unchanged so the kiosk QR stays visually
     /// stable for the full lifetime (TokenLifetimeSeconds). Only when no live token
@@ -54,9 +71,14 @@ public class QrAttendanceController(
     /// changed — do we rotate out anything stale and issue a fresh one. Net effect:
     /// the kiosk can poll every few seconds for snappy post-scan refresh, but the
     /// QR only changes ~once per minute (or right after a scan).
+    ///
+    /// AllowAnonymous so the kiosk display can run unattended at the entrance — the
+    /// scan endpoint still requires an authenticated employee + valid geofence, so
+    /// the worst a stranger calling Issue can do is mint short-lived single-use
+    /// tokens that expire in 60s.
     /// </summary>
     [HttpPost("issue")]
-    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    [AllowAnonymous]
     public async Task<IActionResult> Issue([FromBody] IssueRequest req)
     {
         var branch = await db.Branches.FindAsync(req.BranchId);

@@ -3,13 +3,15 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
 import { qrService } from '../../../services/qr'
-import { employeeService } from '../../../services/employees'
 
 /**
  * Full-screen kiosk page. Displays a rotating QR for the chosen branch.
- * Calls /attendance/qr/issue every 5 seconds — the server's "rotate-out" behavior
- * means each issue invalidates the previous active token, so the kiosk always shows
- * the freshest possible QR (re-rendered within ~5s of any scan).
+ *
+ * Public — no login required so the entrance display can stay on indefinitely
+ * without an HR session. Both endpoints it calls (/attendance/qr/branches +
+ * /attendance/qr/issue) are AllowAnonymous; the scan endpoint that mobile hits
+ * still requires authentication + geofence, so the worst a stranger can do via
+ * this page is mint short-lived tokens that expire in 60s.
  */
 export function KioskPage() {
   const { t, i18n } = useTranslation()
@@ -17,8 +19,8 @@ export function KioskPage() {
   const [branchId, setBranchId] = useState<string | null>(null)
 
   const { data: branches } = useQuery({
-    queryKey: ['branches'],
-    queryFn: employeeService.getBranches,
+    queryKey: ['kiosk-branches'],
+    queryFn: qrService.branches,
   })
 
   // Auto-select first branch when list loads

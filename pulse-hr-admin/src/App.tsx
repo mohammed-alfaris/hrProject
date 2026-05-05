@@ -63,17 +63,11 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/no-admin-access" element={<NoAdminAccessPage />} />
-        {/* Kiosk page — full-screen, no AppShell wrapper. SuperAdmin/HRAdmin only. */}
-        <Route
-          path="/kiosk"
-          element={
-            <ProtectedRoute>
-              <RoleRoute allow={['SuperAdmin', 'HRAdmin']}>
-                <KioskPage />
-              </RoleRoute>
-            </ProtectedRoute>
-          }
-        />
+        {/* Kiosk page — full-screen, no AppShell wrapper. PUBLIC — the entrance
+            display must stay open indefinitely without an HR session. The data
+            it shows (branch list + a 60s single-use QR token) is non-sensitive;
+            the scan endpoint that mobile hits still enforces auth + geofence. */}
+        <Route path="/kiosk" element={<KioskPage />} />
         <Route
           path="/"
           element={
