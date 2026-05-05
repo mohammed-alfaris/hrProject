@@ -47,9 +47,13 @@ public class QrAttendanceController(
     }
 
     /// <summary>
-    /// Kiosk poll: rotates the active token for this branch and returns a fresh one.
-    /// Any previous unused active token for the branch is invalidated (ExpiresAt = now)
-    /// so the kiosk can only ever display ONE valid QR per branch at a time.
+    /// Kiosk poll: idempotent. If the branch already has an active unconsumed token
+    /// with the same binding, returns it unchanged so the kiosk QR stays visually
+    /// stable for the full lifetime (TokenLifetimeSeconds). Only when no live token
+    /// exists — because it expired naturally OR a scan consumed it OR the binding
+    /// changed — do we rotate out anything stale and issue a fresh one. Net effect:
+    /// the kiosk can poll every few seconds for snappy post-scan refresh, but the
+    /// QR only changes ~once per minute (or right after a scan).
     /// </summary>
     [HttpPost("issue")]
     [Authorize(Roles = "SuperAdmin,HRAdmin")]
@@ -60,7 +64,30 @@ public class QrAttendanceController(
 
         var now = DateTimeOffset.UtcNow;
 
-        // Rotate out: invalidate any active unused tokens for this branch.
+        // Reuse the live token if one exists with the requested binding.
+        var existing = await db.QrAttendanceTokens
+            .Where(t => t.BranchId == req.BranchId
+                     && t.UsedAt == null
+                     && t.ExpiresAt > now
+                     && t.BoundUserId == req.BoundUserId)
+            .OrderByDescending(t => t.IssuedAt)
+            .FirstOrDefaultAsync();
+
+        if (existing != null)
+        {
+            var keepPayload = $"{PayloadVersion}|{existing.Token}|{existing.IssuedAt.ToUnixTimeMilliseconds()}|{(existing.BoundUserId?.ToString() ?? "")}";
+            return Ok(new
+            {
+                token = existing.Token,
+                issuedAt = existing.IssuedAt,
+                expiresAt = existing.ExpiresAt,
+                qrPayload = keepPayload,
+            });
+        }
+
+        // Rotate out: no usable token for this binding, but there could still be other
+        // active tokens (e.g. a generic kiosk token when the kiosk now wants a bound one).
+        // Invalidate them so we always have at most one live token per branch.
         var stale = await db.QrAttendanceTokens
             .Where(t => t.BranchId == req.BranchId && t.UsedAt == null && t.ExpiresAt > now)
             .ToListAsync();
