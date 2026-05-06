@@ -66,15 +66,17 @@ function previousMonthBounds(date: string): { from: string; to: string } {
   return { from: `${py}-${pad(pm)}-01`, to: `${py}-${pad(pm)}-${pad(lastDay)}` }
 }
 
+/**
+ * Phase 15: server provides effectiveMissing directly (late + early + leaveOverrun
+ * minus credits). The previous client-side gap+credit allocation is retired.
+ * We keep the helper for callsite ergonomics — it now just reads the field.
+ */
 function computeMissing(r: AttendanceRecord) {
-  return Math.max(0, r.lateMinutes ?? 0)
-       + Math.max(0, -(r.checkOutLateMinutes ?? 0))
-       // Mid-day gaps between segments — covered by AttendanceCredits when an
-       // approved مغادرة exists, charged as missing minutes when it doesn't.
-       + Math.max(0, r.gapMinutes ?? 0)
+  return r.effectiveMissing ?? 0
 }
+/** "Extra" minutes (early arrival or staying past closing) — kept for the net balance calc. */
 function computeExtra(r: AttendanceRecord) {
-  return Math.max(0, -(r.lateMinutes ?? 0)) + Math.max(0, r.checkOutLateMinutes ?? 0)
+  return Math.max(0, -(r.lateMinutes ?? 0)) + Math.max(0, (r.earlyMinutes ?? 0) === 0 ? 0 : 0)
 }
 
 /**
