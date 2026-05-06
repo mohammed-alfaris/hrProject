@@ -59,6 +59,7 @@ public class AttendanceController(
                 "OutsideGeofence" => StatusCode(StatusCodes.Status403Forbidden, new { error = "OutsideGeofence" }),
                 "OnFullDayLeave"  => StatusCode(StatusCodes.Status409Conflict, new { error = "OnFullDayLeave" }),
                 "AlreadyCheckedOut" => StatusCode(StatusCodes.Status409Conflict, new { error = "AlreadyCheckedOut" }),
+                "TooEarlyToCheckOut" => StatusCode(StatusCodes.Status409Conflict, new { error = "TooEarlyToCheckOut" }),
                 "NoSchedule" => BadRequest(new { error = "NoSchedule" }),
                 _ => BadRequest(new { error = result.Error }),
             };
@@ -207,9 +208,61 @@ public class AttendanceController(
             state = "OnLeave";
         else state = "Working";
 
+        // Phase 15.1: derive whether the user can SCAN right now. Logic:
+        //   NotCheckedIn / OnLeave / Done — always allow (or no-op for Done; client suppresses).
+        //   Working — only allow if either:
+        //     (a) an approved leave starts within the LEAVE_OUT window (5 min before StartTime), OR
+        //     (b) we're within CHECK_OUT_BEFORE_WORKEND_MIN of WorkEnd.
+        //   Otherwise the day is "in progress" and we lock the button until one of the above fires.
+        const int CHECK_OUT_BEFORE_WORKEND_MIN = 5;   // matches LEAVE_OUT window
+        const int LEAVE_OUT_WINDOW_MIN = 5;
+        bool canScanNow = true;
+        DateTimeOffset? scanAllowedAt = null;
+
+        if (state == "Working")
+        {
+            var employee = await db.Employees.Include(e => e.Department).FirstAsync(e => e.Id == employeeId);
+            var shift = await db.EmployeeShifts
+                .Where(s => s.EmployeeId == employeeId && s.EffectiveFrom <= today && (s.EffectiveUntil == null || s.EffectiveUntil >= today))
+                .OrderByDescending(s => s.EffectiveFrom)
+                .FirstOrDefaultAsync();
+            var workEnd = shift?.WorkEndTime ?? employee.Department?.WorkEndTime;
+            var nowJordanTime = TimeOnly.FromTimeSpan(nowJordan.TimeOfDay);
+
+            // Find the next approved leave today that hasn't been started yet.
+            var nextLeave = leaves
+                .Where(l => l.Status == EarlyLeaveStatus.Approved && l.ActualOutAt == null)
+                .OrderBy(l => l.StartTime)
+                .FirstOrDefault();
+
+            // Earliest moment the user is allowed to scan (the smaller of: leave-out window opens, WorkEnd window opens).
+            TimeOnly? leaveOpensAt = nextLeave is null
+                ? (TimeOnly?)null
+                : SafeAddMinutes(nextLeave.StartTime, -LEAVE_OUT_WINDOW_MIN);
+            TimeOnly? workEndOpensAt = workEnd is null
+                ? (TimeOnly?)null
+                : SafeAddMinutes(workEnd.Value, -CHECK_OUT_BEFORE_WORKEND_MIN);
+
+            TimeOnly? earliest = MinNullable(leaveOpensAt, workEndOpensAt);
+            if (earliest is { } e && nowJordanTime < e)
+            {
+                canScanNow = false;
+                // Build a UTC DateTimeOffset for that moment today (Jordan-local).
+                var jordanOpensAt = new DateTimeOffset(today.Year, today.Month, today.Day, e.Hour, e.Minute, 0, TimeSpan.FromHours(3));
+                scanAllowedAt = jordanOpensAt;
+            }
+            else if (earliest is null)
+            {
+                // No schedule at all — leave the lock disabled to avoid trapping the user.
+                canScanNow = true;
+            }
+        }
+
         return Ok(new
         {
             state,
+            canScanNow,
+            scanAllowedAt,
             record = record == null ? null : new
             {
                 record.Id, record.CheckInAt, record.CheckOutAt,
@@ -227,5 +280,20 @@ public class AttendanceController(
             }),
             now = nowJordan,
         });
+    }
+
+    private static TimeOnly SafeAddMinutes(TimeOnly t, int minutes)
+    {
+        var total = t.Hour * 60 + t.Minute + minutes;
+        if (total < 0) total = 0;
+        if (total > 1439) total = 1439;
+        return new TimeOnly(total / 60, total % 60);
+    }
+
+    private static TimeOnly? MinNullable(TimeOnly? a, TimeOnly? b)
+    {
+        if (a is null) return b;
+        if (b is null) return a;
+        return a.Value < b.Value ? a : b;
     }
 }

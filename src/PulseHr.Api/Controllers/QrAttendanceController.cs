@@ -183,6 +183,7 @@ public class QrAttendanceController(
                 "OutsideGeofence" => StatusCode(StatusCodes.Status403Forbidden, new { error = "OutsideGeofence" }),
                 "OnFullDayLeave"  => StatusCode(StatusCodes.Status409Conflict, new { error = "OnFullDayLeave" }),
                 "AlreadyCheckedOut" => StatusCode(StatusCodes.Status409Conflict, new { error = "AlreadyCheckedOut" }),
+                "TooEarlyToCheckOut" => StatusCode(StatusCodes.Status409Conflict, new { error = "TooEarlyToCheckOut" }),
                 "NoSchedule" => BadRequest(new { error = "NoSchedule" }),
                 _ => BadRequest(new { error = result.Error }),
             };

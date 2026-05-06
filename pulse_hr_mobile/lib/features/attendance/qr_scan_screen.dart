@@ -105,6 +105,10 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
           return l.isAr ? 'أنت في إجازة كاملة اليوم — لا حاجة للمسح' : 'You are on full-day leave — no scan needed';
         case 'NoSchedule':
           return l.isAr ? 'لا يوجد جدول دوام لقسمك' : 'No work schedule configured for your department';
+        case 'TooEarlyToCheckOut':
+          return l.isAr
+              ? 'لا يمكنك تسجيل الانصراف قبل نهاية الدوام. لمغادرة مبكرة، قدّم طلب مغادرة.'
+              : 'Too early to check out. File a مغادرة request to leave early.';
       }
       switch (e.response?.statusCode) {
         case 403:

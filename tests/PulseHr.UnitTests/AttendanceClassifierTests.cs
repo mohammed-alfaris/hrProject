@@ -365,21 +365,24 @@ public class AttendanceClassifierTests : IDisposable
         Assert.Equal(0, m.Effective);
     }
 
-    // ─── Scenario 11: Out-of-window early scan → CHECK_OUT (day closes) ──────
+    // ─── Scenario 11: Out-of-window early scan → REJECTED ─────────────────────
+    // Phase 15.1: closing the day before WorkEnd − 5 min is no longer allowed
+    // (the user must file a مغادرة to leave early). Used to fall through to
+    // CHECK_OUT; now the classifier returns TooEarlyToCheckOut.
 
     [Fact]
-    public async Task S11_OutOfWindowEarly_FallsThroughToCheckOut()
+    public async Task S11_OutOfWindowEarly_RejectsAsTooEarly()
     {
         await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
 
         await Scan(9, 0);
         var tooEarly = await Scan(12, 30);
-        Assert.Equal(AttendanceClassifierService.Outcome.CheckOut, tooEarly.Outcome);
+        Assert.Equal("TooEarlyToCheckOut", tooEarly.Error);
 
-        var m = await ComputeMissingAsync();
-        Assert.Equal(0, m.Late);
-        // CheckOutAt = 12:30, effective_end = 17:00 → early = 270 min.
-        Assert.Equal(270, m.Early);
+        // Day still open — no CheckOutAt was written.
+        var record = await _db.AttendanceRecords.FirstAsync(a => a.EmployeeId == _employeeId);
+        Assert.NotNull(record.CheckInAt);
+        Assert.Null(record.CheckOutAt);
     }
 
     // ─── Scenario 12: Outside geofence → reject, token NOT consumed ──────────

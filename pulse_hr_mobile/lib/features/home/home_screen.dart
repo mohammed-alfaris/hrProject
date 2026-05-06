@@ -249,6 +249,11 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       }
     }
 
+    // Phase 15.1: server tells us whether scanning is currently allowed.
+    // In Working state, false until we're within 5 min of WorkEnd or a leave is starting.
+    final canScanNow = (ctx?['canScanNow'] as bool?) ?? true;
+    final scanAllowedAt = ctx?['scanAllowedAt'] as String?;
+
     // Render four distinct cards based on state.
     return _StateCard(
       state: state,
@@ -256,6 +261,8 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       record: record,
       activeLeave: activeLeave,
       upcomingLeave: upcomingLeave,
+      canScanNow: canScanNow,
+      scanAllowedAt: scanAllowedAt,
       onScan: _scanQr,
       onCancelLeave: _cancelLeave,
     );
@@ -285,6 +292,10 @@ class _StateCard extends StatelessWidget {
   final Map<String, dynamic>? record;
   final Map<String, dynamic>? activeLeave;
   final Map<String, dynamic>? upcomingLeave;
+  /// Phase 15.1: server-side gate for the scan button. False during Working hours
+  /// when the user is too far from WorkEnd / no leave is starting → button hidden.
+  final bool canScanNow;
+  final String? scanAllowedAt;
   final VoidCallback onScan;
   final Future<void> Function(String id) onCancelLeave;
   const _StateCard({
@@ -293,6 +304,8 @@ class _StateCard extends StatelessWidget {
     required this.record,
     required this.activeLeave,
     required this.upcomingLeave,
+    required this.canScanNow,
+    required this.scanAllowedAt,
     required this.onScan,
     required this.onCancelLeave,
   });
@@ -328,10 +341,26 @@ class _StateCard extends StatelessWidget {
         cta = l.tapToCheckIn;
         break;
       case 'Working':
-        headline = l.tapToCheckOut;
-        final iso = record?['checkInAt'] as String?;
-        subline = iso != null ? l.checkedInAt(_t(iso)) : null;
-        cta = l.tapToCheckOut;
+        // Phase 15.1: server gates the scan button. If canScanNow is false we're
+        // mid-day with no leave starting and not near WorkEnd → render a locked
+        // card with the time the button will appear.
+        if (!canScanNow) {
+          headline = l.isAr ? 'في الدوام' : 'At work';
+          final iso = record?['checkInAt'] as String?;
+          final inTime = iso != null ? _t(iso) : null;
+          final allowedTime = scanAllowedAt != null ? _t(scanAllowedAt!) : null;
+          subline = l.isAr
+              ? 'سجلت الحضور${inTime != null ? ' $inTime' : ''}.'
+                  '${allowedTime != null ? ' يمكنك تسجيل الانصراف من $allowedTime.' : ''}'
+              : 'Checked in${inTime != null ? ' at $inTime' : ''}.'
+                  '${allowedTime != null ? ' Check-out opens at $allowedTime.' : ''}';
+          cta = null;  // hide the button
+        } else {
+          headline = l.tapToCheckOut;
+          final iso = record?['checkInAt'] as String?;
+          subline = iso != null ? l.checkedInAt(_t(iso)) : null;
+          cta = l.tapToCheckOut;
+        }
         break;
       case 'OnLeave':
         final end = activeLeave?['endTime'] as String?;
