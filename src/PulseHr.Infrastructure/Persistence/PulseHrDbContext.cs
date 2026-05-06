@@ -215,14 +215,12 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.HasOne(x => x.Employee).WithMany(emp => emp.Adjustments).HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        // AttendanceRecord
+        // AttendanceRecord — Phase 15: single envelope per (Employee, Date). Multi-segment retired.
         mb.Entity<AttendanceRecord>(e =>
         {
             e.ToTable("attendance_records");
             e.HasKey(x => x.Id);
-            // Multi-segment: index is non-unique (allow N rows per employee+date).
-            e.HasIndex(x => new { x.EmployeeId, x.Date });
-            e.HasIndex(x => x.SourceEarlyLeaveRequestId);
+            e.HasIndex(x => new { x.EmployeeId, x.Date }).IsUnique();
             e.Property(x => x.CheckInLat).HasPrecision(9, 6);
             e.Property(x => x.CheckInLng).HasPrecision(9, 6);
             e.Property(x => x.CheckOutLat).HasPrecision(9, 6);
@@ -231,7 +229,6 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.Property(x => x.IpAddress).HasMaxLength(45);
             e.HasOne(x => x.Employee).WithMany(emp => emp.AttendanceRecords).HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
-            e.HasOne(x => x.SourceEarlyLeaveRequest).WithMany().HasForeignKey(x => x.SourceEarlyLeaveRequestId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // AttendanceCredit
@@ -311,15 +308,21 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
         });
 
-        // EarlyLeaveRequest (مغادرة)
+        // EarlyLeaveRequest (مغادرة) — Phase 15: gains ActualOutAt/ActualInAt + GPS bookends
         mb.Entity<EarlyLeaveRequest>(e =>
         {
             e.ToTable("early_leave_requests");
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.EmployeeId, x.Date });
             e.HasIndex(x => x.Status);
+            // Hot path for the scan classifier — find approved leaves for a date.
+            e.HasIndex(x => new { x.Date, x.Status });
             e.Property(x => x.Reason).HasMaxLength(1000);
             e.Property(x => x.RejectionNote).HasMaxLength(500);
+            e.Property(x => x.ActualOutLat).HasPrecision(9, 6);
+            e.Property(x => x.ActualOutLng).HasPrecision(9, 6);
+            e.Property(x => x.ActualInLat).HasPrecision(9, 6);
+            e.Property(x => x.ActualInLng).HasPrecision(9, 6);
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
         });

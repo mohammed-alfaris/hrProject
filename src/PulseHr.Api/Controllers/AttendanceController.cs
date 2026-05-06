@@ -16,191 +16,72 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/attendance")]
 [Authorize]
-public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
+public class AttendanceController(
+    PulseHrDbContext db,
+    GeofenceService geo,
+    PulseHr.Api.Services.AttendanceClassifierService classifier,
     IStringLocalizer<SharedResources> loc) : ControllerBase
 {
     public record CheckInRequest(double Lat, double Lng, string? DeviceId, string? IpAddress);
     public record CheckOutRequest(double Lat, double Lng);
 
-    private static int MinutesBetween(TimeOnly later, TimeOnly earlier) =>
-        (later.Hour * 60 + later.Minute) - (earlier.Hour * 60 + earlier.Minute);
-
+    /// <summary>
+    /// Phase 15: GPS-only fallback (mobile is QR-only normally). Re-routes through the
+    /// classifier service so behavior matches QR exactly. Geofence checked against the
+    /// employee's home branch.
+    /// </summary>
     [HttpPost("check-in")]
     public async Task<IActionResult> CheckIn([FromBody] CheckInRequest req)
-    {
-        var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var user = await db.AppUsers.FindAsync(userId);
-        if (user?.EmployeeId == null) return Forbid();
-
-        var employeeId = user.EmployeeId.Value;
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
-        // Multi-segment: only block if there's an OPEN row (employee hasn't checked out yet).
-        // If their last segment is closed, allow a new segment.
-        if (await db.AttendanceRecords.AnyAsync(a =>
-                a.EmployeeId == employeeId && a.Date == today && a.CheckOutAt == null))
-            return Conflict(new { error = loc["AlreadyCheckedIn"].Value });
-
-        // First segment of the day → compute lateness vs WorkStartTime.
-        // Subsequent segments are mid-day re-checkins; lateness is irrelevant for them.
-        var hasAnyToday = await db.AttendanceRecords
-            .AnyAsync(a => a.EmployeeId == employeeId && a.Date == today);
-
-        var employee = await db.Employees
-            .Include(e => e.Branch)
-            .Include(e => e.Department)
-            .FirstAsync(e => e.Id == employeeId);
-        bool isWithinGeo = false;
-        bool mockGps = false;
-
-        if (employee.Branch != null)
-        {
-            isWithinGeo = geo.IsWithinRadius(req.Lat, req.Lng,
-                (double)employee.Branch.Latitude, (double)employee.Branch.Longitude,
-                employee.Branch.RadiusMeters);
-
-            var lastRecord = await db.AttendanceRecords
-                .Where(a => a.EmployeeId == employeeId && a.CheckInAt != null)
-                .OrderByDescending(a => a.CheckInAt)
-                .FirstOrDefaultAsync();
-
-            if (lastRecord?.CheckInLat != null && lastRecord.CheckInAt != null)
-            {
-                mockGps = geo.IsMockGps(req.Lat, req.Lng,
-                    (double)lastRecord.CheckInLat!, (double)lastRecord.CheckInLng!,
-                    lastRecord.CheckInAt.Value);
-            }
-        }
-
-        var jordanTime = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(3));
-        var checkInTimeOnly = TimeOnly.FromTimeSpan(jordanTime.TimeOfDay);
-
-        int? lateMinutes = null;
-        if (!hasAnyToday && employee.Department?.WorkStartTime is { } workStart)
-            lateMinutes = MinutesBetween(checkInTimeOnly, workStart);
-
-        var record = new AttendanceRecord
-        {
-            EmployeeId = employeeId,
-            Date = today,
-            CheckInAt = DateTimeOffset.UtcNow,
-            CheckInLat = (decimal)req.Lat,
-            CheckInLng = (decimal)req.Lng,
-            BranchId = employee.BranchId,
-            IsWithinGeo = isWithinGeo,
-            MockGpsFlag = mockGps,
-            LateMinutes = lateMinutes,
-            DeviceId = req.DeviceId,
-            IpAddress = req.IpAddress
-        };
-        db.AttendanceRecords.Add(record);
-
-        // Smart مغادرة reconciliation: find the most recent approved مغادرة covering this moment.
-        //   - returned EARLY (delta < -tol): auto-shrink مغادرة + refund balance + adjust credit (silent)
-        //   - returned ON TIME (|delta| ≤ tol): nothing
-        //   - returned LATE (delta > +tol): include `extension` in response so mobile can prompt
-        object? extension = null;
-        var lastApproved = await db.EarlyLeaveRequests
-            .Include(r => r.Employee)
-            .Where(r => r.EmployeeId == employeeId
-                     && r.Date == today
-                     && r.Status == EarlyLeaveStatus.Approved
-                     && r.StartTime <= checkInTimeOnly)
-            .OrderByDescending(r => r.StartTime)
-            .FirstOrDefaultAsync();
-
-        if (lastApproved != null)
-        {
-            // NOTE: do NOT use `TimeOnly - TimeOnly` — that operator wraps to a positive
-            // TimeSpan via `+24h` when the right side is later, so an early return
-            // (e.g., 15:05 vs end 15:15) reports as 1430 min late instead of -10 min.
-            // Use the signed minute-of-day helper instead.
-            var deltaMin = MinutesBetween(checkInTimeOnly, lastApproved.EndTime);
-            const int tolerance = 2;
-            if (deltaMin < -tolerance)
-            {
-                await ShrinkApprovedEarlyLeaveAsync(lastApproved, newEndTime: checkInTimeOnly);
-            }
-            else if (deltaMin > tolerance)
-            {
-                extension = new
-                {
-                    sourceRequestId = lastApproved.Id,
-                    extraMinutes = deltaMin,
-                    suggestedStartTime = lastApproved.EndTime.ToString("HH:mm"),
-                    suggestedEndTime = checkInTimeOnly.ToString("HH:mm"),
-                    kind = lastApproved.Kind.ToString(),
-                };
-            }
-            // |deltaMin| ≤ tolerance: on-time return, nothing to do.
-        }
-
-        await db.SaveChangesAsync();
-        return Ok(new { record.Id, record.CheckInAt, record.IsWithinGeo, record.MockGpsFlag, extension });
-    }
-
-    /// <summary>
-    /// Mirrors EarlyLeavesController.ShrinkApprovedLeaveAsync — kept inline here so
-    /// the auto-shrink runs in the same EF transaction as the check-in insert.
-    /// </summary>
-    private async Task ShrinkApprovedEarlyLeaveAsync(EarlyLeaveRequest req, TimeOnly newEndTime)
-    {
-        // Same TimeOnly-subtraction-wraparound trap as in CheckIn — use the helper.
-        var newMinutes = MinutesBetween(newEndTime, req.StartTime);
-        var diff = req.Minutes - newMinutes;
-        if (diff <= 0) return;
-
-        req.EndTime = newEndTime;
-        req.Minutes = newMinutes;
-
-        if (req.Kind == EarlyLeaveKind.Personal)
-        {
-            var bal = await db.LeaveBalances.Include(b => b.LeaveType)
-                .FirstOrDefaultAsync(b => b.EmployeeId == req.EmployeeId
-                                       && b.LeaveType!.Code == "ANNUAL"
-                                       && b.Year == req.Date.Year);
-            if (bal != null) bal.UsedHours -= diff / 60m;
-        }
-
-        var mode = req.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
-        var credit = await db.AttendanceCredits
-            .Where(c => c.EmployeeId == req.EmployeeId && c.Date == req.Date && c.Mode == mode)
-            .OrderByDescending(c => c.CreatedAt)
-            .FirstOrDefaultAsync();
-        if (credit != null) credit.Minutes = newMinutes;
-    }
+        => await Punch(req.Lat, req.Lng, req.DeviceId, req.IpAddress);
 
     [HttpPost("check-out")]
     public async Task<IActionResult> CheckOut([FromBody] CheckOutRequest req)
+        => await Punch(req.Lat, req.Lng, deviceId: null, ipAddress: null);
+
+    private async Task<IActionResult> Punch(double lat, double lng, string? deviceId, string? ipAddress)
     {
         var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var user = await db.AppUsers.FindAsync(userId);
         if (user?.EmployeeId == null) return Forbid();
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        // Multi-segment: close the LATEST OPEN row, not "today's row".
-        var record = await db.AttendanceRecords
-            .Include(a => a.Employee).ThenInclude(e => e!.Department)
-            .Where(a => a.EmployeeId == user.EmployeeId.Value && a.Date == today && a.CheckOutAt == null)
-            .OrderByDescending(a => a.CheckInAt)
-            .FirstOrDefaultAsync();
+        var employee = await db.Employees
+            .Include(e => e.Branch)
+            .FirstAsync(e => e.Id == user.EmployeeId.Value);
+        if (employee.Branch == null)
+            return BadRequest(new { error = "NoBranch" });
 
-        if (record == null) return BadRequest(new { error = loc["NoCheckInFound"].Value });
+        var result = await classifier.ClassifyAndApplyAsync(
+            employee.Id, lat, lng, employee.Branch, deviceId, ipAddress, DateTimeOffset.UtcNow);
 
-        record.CheckOutAt = DateTimeOffset.UtcNow;
-        record.CheckOutLat = (decimal)req.Lat;
-        record.CheckOutLng = (decimal)req.Lng;
+        if (result.Error is not null)
+            return result.Error switch
+            {
+                "OutsideGeofence" => StatusCode(StatusCodes.Status403Forbidden, new { error = "OutsideGeofence" }),
+                "OnFullDayLeave"  => StatusCode(StatusCodes.Status409Conflict, new { error = "OnFullDayLeave" }),
+                "AlreadyCheckedOut" => StatusCode(StatusCodes.Status409Conflict, new { error = "AlreadyCheckedOut" }),
+                "NoSchedule" => BadRequest(new { error = "NoSchedule" }),
+                _ => BadRequest(new { error = result.Error }),
+            };
 
-        if (record.Employee?.Department?.WorkEndTime is { } workEnd)
+        return Ok(new
         {
-            var jordanTime = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(3));
-            var checkOutTime = TimeOnly.FromTimeSpan(jordanTime.TimeOfDay);
-            // Computed every check-out; dashboard collapse uses only the LAST closed segment.
-            record.CheckOutLateMinutes = MinutesBetween(checkOutTime, workEnd);
-        }
-
-        await db.SaveChangesAsync();
-        return Ok(new { record.CheckOutAt, record.CheckOutLateMinutes });
+            action = result.Outcome.ToString(),
+            record = result.Record == null ? null : new
+            {
+                result.Record.Id, result.Record.CheckInAt, result.Record.CheckOutAt,
+                result.Record.IsWithinGeo, result.Record.IsCheckOutWithinGeo, result.Record.MockGpsFlag,
+            },
+            leave = result.Leave == null ? null : new
+            {
+                result.Leave.Id,
+                StartTime = result.Leave.StartTime.ToString("HH:mm"),
+                EndTime = result.Leave.EndTime.ToString("HH:mm"),
+                result.Leave.ActualOutAt, result.Leave.ActualInAt,
+                result.Leave.ActualOutInRange, result.Leave.ActualInInRange,
+            },
+            extension = result.Extension,
+            shrinkApplied = result.ShrinkApplied,
+        });
     }
 
     [HttpGet]
@@ -215,6 +96,7 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
     {
         var query = db.AttendanceRecords
             .Include(a => a.Employee)
+                .ThenInclude(e => e!.Department)
             .AsQueryable();
 
         if (employeeId.HasValue) query = query.Where(a => a.EmployeeId == employeeId);
@@ -229,13 +111,39 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
             .Take(pageSize)
             .ToListAsync();
 
-        var items = records.Select(a => new
+        // Pull approved leaves for the same range so we can derive effective missing per day.
+        var minDate = records.Count > 0 ? records.Min(r => r.Date) : (from ?? DateOnly.FromDateTime(DateTime.UtcNow));
+        var maxDate = records.Count > 0 ? records.Max(r => r.Date) : (to ?? DateOnly.FromDateTime(DateTime.UtcNow));
+        var empIds = records.Select(r => r.EmployeeId).Distinct().ToList();
+        var leaves = await db.EarlyLeaveRequests
+            .Where(l => empIds.Contains(l.EmployeeId)
+                     && l.Date >= minDate && l.Date <= maxDate
+                     && l.Status == EarlyLeaveStatus.Approved)
+            .ToListAsync();
+
+        var items = records.Select(a =>
         {
-            a.Id, a.EmployeeId, a.Date, a.CheckInAt, a.CheckOutAt,
-            a.IsWithinGeo, a.MockGpsFlag, a.LateMinutes, a.CheckOutLateMinutes, a.DeviceId, a.IpAddress,
-            employeeName = LanguageExtensions.Localized(
-                $"{a.Employee?.FirstNameAr} {a.Employee?.LastNameAr}",
-                $"{a.Employee?.FirstNameEn} {a.Employee?.LastNameEn}")
+            var dayLeaves = leaves.Where(l => l.EmployeeId == a.EmployeeId && l.Date == a.Date).ToList();
+            var ws = a.Employee?.Department?.WorkStartTime;
+            var we = a.Employee?.Department?.WorkEndTime;
+            var b = PulseHr.Api.Services.AttendanceMath.Compute(a, dayLeaves, ws, we);
+            return new
+            {
+                a.Id, a.EmployeeId, a.Date, a.CheckInAt, a.CheckOutAt,
+                a.IsWithinGeo, a.IsCheckOutWithinGeo, a.MockGpsFlag, a.DeviceId, a.IpAddress,
+                LateMinutes = b.Late,
+                EarlyMinutes = b.Early,
+                LeaveOverrunMinutes = b.LeaveOverrun,
+                EffectiveMissing = b.Effective,
+                Leaves = dayLeaves.Select(l => new {
+                    l.Id, StartTime = l.StartTime.ToString("HH:mm"), EndTime = l.EndTime.ToString("HH:mm"),
+                    l.Minutes, l.Kind, l.Status,
+                    l.ActualOutAt, l.ActualInAt, l.ActualOutInRange, l.ActualInInRange,
+                }),
+                employeeName = LanguageExtensions.Localized(
+                    $"{a.Employee?.FirstNameAr} {a.Employee?.LastNameAr}",
+                    $"{a.Employee?.FirstNameEn} {a.Employee?.LastNameEn}")
+            };
         });
 
         return Ok(new { total, page, pageSize, items });
@@ -243,8 +151,8 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
 
     /// <summary>
     /// Returns attendance credits (minutes already addressed via daily salary or leave deductions)
-    /// in the given date range. Used by the monthly attendance view to subtract from cumulative
-    /// missing minutes per employee.
+    /// in the given date range. Used by payroll bookkeeping; the dashboard no longer uses these
+    /// for missing-minutes math (that's now derived from leaves directly).
     /// </summary>
     [HttpGet("credits")]
     public async Task<IActionResult> ListCredits([FromQuery] DateOnly? from, [FromQuery] DateOnly? to)
@@ -256,10 +164,7 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
         return Ok(rows);
     }
 
-    /// <summary>
-    /// Self-service: list the current user's own attendance records.
-    /// Mobile app endpoint — derives EmployeeId from JWT, no admin role required.
-    /// </summary>
+    /// <summary>Self-service: list the current user's own attendance records.</summary>
     [HttpGet("me")]
     public async Task<IActionResult> ListMine(
         [FromQuery] DateOnly? from,
@@ -270,5 +175,57 @@ public class AttendanceController(PulseHrDbContext db, GeofenceService geo,
         var employeeId = await User.GetEmployeeIdAsync(db);
         if (employeeId == null) return Forbid();
         return await List(employeeId, from, to, mockGpsOnly: null, page, pageSize);
+    }
+
+    /// <summary>
+    /// Phase 15: returns the employee's current state for the mobile home card —
+    /// state-machine value plus today's record + active/upcoming leaves.
+    /// </summary>
+    [HttpGet("me/today-context")]
+    public async Task<IActionResult> TodayContext()
+    {
+        var employeeId = await User.GetEmployeeIdAsync(db);
+        if (employeeId == null) return Forbid();
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        var nowJordan = nowUtc.ToOffset(TimeSpan.FromHours(3));
+        var today = DateOnly.FromDateTime(nowJordan.DateTime);
+
+        var record = await db.AttendanceRecords
+            .FirstOrDefaultAsync(a => a.EmployeeId == employeeId && a.Date == today);
+        var leaves = await db.EarlyLeaveRequests
+            .Where(l => l.EmployeeId == employeeId && l.Date == today
+                     && (l.Status == EarlyLeaveStatus.Approved || l.Status == EarlyLeaveStatus.Cancelled))
+            .OrderBy(l => l.StartTime)
+            .ToListAsync();
+
+        // Derive state.
+        string state;
+        if (record == null || record.CheckInAt == null) state = "NotCheckedIn";
+        else if (record.CheckOutAt != null) state = "Done";
+        else if (leaves.Any(l => l.Status == EarlyLeaveStatus.Approved && l.ActualOutAt != null && l.ActualInAt == null))
+            state = "OnLeave";
+        else state = "Working";
+
+        return Ok(new
+        {
+            state,
+            record = record == null ? null : new
+            {
+                record.Id, record.CheckInAt, record.CheckOutAt,
+                record.IsWithinGeo, record.IsCheckOutWithinGeo, record.MockGpsFlag,
+            },
+            leaves = leaves.Select(l => new
+            {
+                l.Id, StartTime = l.StartTime.ToString("HH:mm"), EndTime = l.EndTime.ToString("HH:mm"),
+                l.Minutes, l.Kind, l.Status,
+                l.ActualOutAt, l.ActualInAt, l.ActualOutInRange, l.ActualInInRange,
+                ScanState =
+                    l.Status == EarlyLeaveStatus.Cancelled ? "Cancelled" :
+                    l.ActualOutAt == null && l.ActualInAt == null ? "NotScanned" :
+                    l.ActualInAt == null ? "ScannedOut" : "Returned",
+            }),
+            now = nowJordan,
+        });
     }
 }

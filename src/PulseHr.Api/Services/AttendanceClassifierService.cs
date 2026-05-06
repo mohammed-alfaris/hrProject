@@ -1,0 +1,401 @@
+using Microsoft.EntityFrameworkCore;
+using PulseHr.Application.Attendance.Services;
+using PulseHr.Domain.Entities;
+using PulseHr.Domain.Enums;
+using PulseHr.Infrastructure.Persistence;
+
+namespace PulseHr.Api.Services;
+
+/// <summary>
+/// Phase 15: classifies a single QR/GPS scan as one of the seven outcomes and
+/// applies the side-effects in a transactional way. Replaces the multi-segment
+/// open-row branching in QrAttendanceController.Scan and AttendanceController.CheckIn.
+///
+/// Tolerance windows (Jordan local time):
+/// - EARLY_OUT_WINDOW_MIN = 5  → scans 5 min before leave.StartTime classify as LEAVE_OUT
+/// - LATE_OUT_WINDOW_MIN  = 5  → scans 5 min after leave.StartTime still classify as LEAVE_OUT
+/// - RETURN_TOLERANCE_MIN = 2  → existing on-time return tolerance (early/late reconciliation)
+/// </summary>
+public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService geo)
+{
+    public const int EARLY_OUT_WINDOW_MIN = 5;
+    public const int LATE_OUT_WINDOW_MIN  = 5;
+    public const int RETURN_TOLERANCE_MIN = 2;
+
+    public enum Outcome
+    {
+        CheckIn,
+        CheckInAndLeaveReturn,
+        LeaveOut,
+        LeaveReturn,
+        CheckOutAndLeaveOut,
+        CheckOut,
+        RejectAlreadyClosed,
+        RejectOnFullDayLeave,
+        RejectNoShift,
+    }
+
+    /// <summary>Bundle returned to the controllers — matches the JSON response shape.</summary>
+    public record ScanResult(
+        Outcome Outcome,
+        AttendanceRecord? Record,
+        EarlyLeaveRequest? Leave,
+        ExtensionInfo? Extension,
+        ShrinkInfo? ShrinkApplied,
+        string? Error
+    );
+
+    public record ExtensionInfo(Guid SourceRequestId, int ExtraMinutes, string SuggestedStartTime, string SuggestedEndTime, string Kind);
+    public record ShrinkInfo(string NewEndTime, int MinutesRefunded);
+
+    /// <summary>
+    /// Classifies the scan, validates geofence (caller already validated the QR token if QR path),
+    /// applies the appropriate writes, and returns the outcome + entities.
+    /// Caller is responsible for: token validation, the surrounding HTTP transaction, mapping the
+    /// ScanResult to JSON, and i18n on the error code.
+    /// </summary>
+    public async Task<ScanResult> ClassifyAndApplyAsync(
+        Guid employeeId,
+        double lat,
+        double lng,
+        Branch geofenceBranch,        // the kiosk's branch (QR path) or employee's branch (GPS path)
+        string? deviceId,
+        string? ipAddress,
+        DateTimeOffset utcNow)
+    {
+        var jordan = utcNow.ToOffset(TimeSpan.FromHours(3));
+        var today = DateOnly.FromDateTime(jordan.DateTime);
+        var nowJordan = TimeOnly.FromTimeSpan(jordan.TimeOfDay);
+
+        // Load employee + schedule. EmployeeShift overrides Department schedule when active.
+        var employee = await db.Employees
+            .Include(e => e.Department)
+            .FirstAsync(e => e.Id == employeeId);
+        var shift = await db.EmployeeShifts
+            .Where(s => s.EmployeeId == employeeId && s.EffectiveFrom <= today && (s.EffectiveUntil == null || s.EffectiveUntil >= today))
+            .OrderByDescending(s => s.EffectiveFrom)
+            .FirstOrDefaultAsync();
+        var workStart = shift?.WorkStartTime ?? employee.Department?.WorkStartTime;
+        var workEnd   = shift?.WorkEndTime   ?? employee.Department?.WorkEndTime;
+        if (workStart is null || workEnd is null)
+            return new ScanResult(Outcome.RejectNoShift, null, null, null, null, "NoSchedule");
+
+        // Geofence proof for this scan (always enforced — QR + GPS dual proof per Phase 15).
+        var inRange = geo.IsWithinRadius(lat, lng,
+            (double)geofenceBranch.Latitude, (double)geofenceBranch.Longitude,
+            geofenceBranch.RadiusMeters);
+        if (!inRange)
+            return new ScanResult(Outcome.RejectNoShift, null, null, null, null, "OutsideGeofence");
+
+        // Load today's record + approved leaves.
+        var record = await db.AttendanceRecords
+            .FirstOrDefaultAsync(a => a.EmployeeId == employeeId && a.Date == today);
+        var leaves = await db.EarlyLeaveRequests
+            .Where(l => l.EmployeeId == employeeId && l.Date == today && l.Status == EarlyLeaveStatus.Approved)
+            .OrderBy(l => l.StartTime)
+            .ToListAsync();
+
+        // ─── 0. Reject if a leave currently covers `now` (and we're not at its EndTime).
+        var covering = leaves.FirstOrDefault(l => l.StartTime <= nowJordan && nowJordan < l.EndTime);
+        if (covering is not null && AbsMinutes(nowJordan, covering.EndTime) > RETURN_TOLERANCE_MIN
+            && covering.ActualOutAt is null && covering.ActualInAt is null)
+        {
+            // Full-day leave or covering window without a scan-out — employee should not be scanning.
+            // BUT: if the leave covers WorkStart and this is the morning return, fall through (handled in §2).
+            var isMorningCover = workStart is { } ws && covering.StartTime <= ws && ws < covering.EndTime;
+            if (!isMorningCover)
+                return new ScanResult(Outcome.RejectOnFullDayLeave, record, covering, null, null, "OnFullDayLeave");
+        }
+
+        // ─── 1. Already on a leave (most specific) — this scan is the return.
+        var activeLeave = leaves.FirstOrDefault(l => l.ActualOutAt is not null && l.ActualInAt is null);
+        if (activeLeave is not null)
+        {
+            return await ApplyLeaveReturnAsync(activeLeave, utcNow, nowJordan, lat, lng, inRange, record);
+        }
+
+        // ─── 2. Day already closed.
+        if (record?.CheckOutAt is not null)
+            return new ScanResult(Outcome.RejectAlreadyClosed, record, null, null, null, "AlreadyCheckedOut");
+
+        // ─── 3. First scan of the day.
+        if (record is null || record.CheckInAt is null)
+        {
+            var morningLeave = leaves.FirstOrDefault(l =>
+                l.StartTime <= workStart!.Value && workStart!.Value < l.EndTime);
+            if (morningLeave is not null
+                && AbsMinutes(nowJordan, morningLeave.EndTime) <= RETURN_TOLERANCE_MIN)
+            {
+                return await ApplyCheckInAndLeaveReturnAsync(
+                    employee, geofenceBranch, morningLeave, utcNow, nowJordan,
+                    lat, lng, inRange, deviceId, ipAddress);
+            }
+            return await ApplyCheckInAsync(
+                employee, geofenceBranch, utcNow, lat, lng, inRange, deviceId, ipAddress);
+        }
+
+        // ─── 4. Day open — is an upcoming leave matching this scan?
+        var upcomingLeave = leaves
+            .Where(l => l.ActualOutAt is null
+                     && AddMinutes(l.StartTime, -EARLY_OUT_WINDOW_MIN) <= nowJordan
+                     && nowJordan <= AddMinutes(l.StartTime, LATE_OUT_WINDOW_MIN))
+            .OrderBy(l => l.StartTime)
+            .FirstOrDefault();
+        if (upcomingLeave is not null)
+        {
+            var coversWorkEnd = upcomingLeave.StartTime < workEnd!.Value
+                             && workEnd!.Value <= upcomingLeave.EndTime;
+            if (coversWorkEnd)
+            {
+                return await ApplyCheckOutAndLeaveOutAsync(record, upcomingLeave, utcNow, lat, lng, inRange);
+            }
+            return await ApplyLeaveOutAsync(upcomingLeave, utcNow, lat, lng, inRange, record);
+        }
+
+        // ─── 5. Open day, no leave context → check-out.
+        return await ApplyCheckOutAsync(record, utcNow, lat, lng, inRange);
+    }
+
+    // ─── Outcome appliers ────────────────────────────────────────────────────
+
+    private async Task<ScanResult> ApplyCheckInAsync(
+        Employee employee, Branch branch, DateTimeOffset now,
+        double lat, double lng, bool inRange, string? deviceId, string? ipAddress)
+    {
+        var record = new AttendanceRecord
+        {
+            EmployeeId = employee.Id,
+            Date = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(3)).DateTime),
+            CheckInAt = now,
+            CheckInLat = (decimal)lat,
+            CheckInLng = (decimal)lng,
+            BranchId = branch.Id,
+            IsWithinGeo = inRange,
+            DeviceId = deviceId,
+            IpAddress = ipAddress,
+        };
+        db.AttendanceRecords.Add(record);
+        await db.SaveChangesAsync();
+        return new ScanResult(Outcome.CheckIn, record, null, null, null, null);
+    }
+
+    private async Task<ScanResult> ApplyCheckInAndLeaveReturnAsync(
+        Employee employee, Branch branch, EarlyLeaveRequest leave,
+        DateTimeOffset now, TimeOnly nowJordan,
+        double lat, double lng, bool inRange, string? deviceId, string? ipAddress)
+    {
+        var record = new AttendanceRecord
+        {
+            EmployeeId = employee.Id,
+            Date = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(3)).DateTime),
+            CheckInAt = now,
+            CheckInLat = (decimal)lat,
+            CheckInLng = (decimal)lng,
+            BranchId = branch.Id,
+            IsWithinGeo = inRange,
+            DeviceId = deviceId,
+            IpAddress = ipAddress,
+        };
+        db.AttendanceRecords.Add(record);
+
+        leave.ActualInAt = now;
+        leave.ActualInLat = (decimal)lat;
+        leave.ActualInLng = (decimal)lng;
+        leave.ActualInInRange = inRange;
+
+        var (extension, shrink) = await ApplyReturnReconciliationAsync(leave, nowJordan);
+        await db.SaveChangesAsync();
+        return new ScanResult(Outcome.CheckInAndLeaveReturn, record, leave, extension, shrink, null);
+    }
+
+    private async Task<ScanResult> ApplyLeaveOutAsync(
+        EarlyLeaveRequest leave, DateTimeOffset now,
+        double lat, double lng, bool inRange, AttendanceRecord? record)
+    {
+        leave.ActualOutAt = now;
+        leave.ActualOutLat = (decimal)lat;
+        leave.ActualOutLng = (decimal)lng;
+        leave.ActualOutInRange = inRange;
+        await db.SaveChangesAsync();
+        return new ScanResult(Outcome.LeaveOut, record, leave, null, null, null);
+    }
+
+    private async Task<ScanResult> ApplyLeaveReturnAsync(
+        EarlyLeaveRequest leave, DateTimeOffset now, TimeOnly nowJordan,
+        double lat, double lng, bool inRange, AttendanceRecord? record)
+    {
+        leave.ActualInAt = now;
+        leave.ActualInLat = (decimal)lat;
+        leave.ActualInLng = (decimal)lng;
+        leave.ActualInInRange = inRange;
+
+        var (extension, shrink) = await ApplyReturnReconciliationAsync(leave, nowJordan);
+        await db.SaveChangesAsync();
+        return new ScanResult(Outcome.LeaveReturn, record, leave, extension, shrink, null);
+    }
+
+    private async Task<ScanResult> ApplyCheckOutAndLeaveOutAsync(
+        AttendanceRecord record, EarlyLeaveRequest leave, DateTimeOffset now,
+        double lat, double lng, bool inRange)
+    {
+        leave.ActualOutAt = now;
+        leave.ActualOutLat = (decimal)lat;
+        leave.ActualOutLng = (decimal)lng;
+        leave.ActualOutInRange = inRange;
+
+        record.CheckOutAt = now;
+        record.CheckOutLat = (decimal)lat;
+        record.CheckOutLng = (decimal)lng;
+        record.IsCheckOutWithinGeo = inRange;
+        await db.SaveChangesAsync();
+        return new ScanResult(Outcome.CheckOutAndLeaveOut, record, leave, null, null, null);
+    }
+
+    private async Task<ScanResult> ApplyCheckOutAsync(
+        AttendanceRecord record, DateTimeOffset now,
+        double lat, double lng, bool inRange)
+    {
+        record.CheckOutAt = now;
+        record.CheckOutLat = (decimal)lat;
+        record.CheckOutLng = (decimal)lng;
+        record.IsCheckOutWithinGeo = inRange;
+        await db.SaveChangesAsync();
+        return new ScanResult(Outcome.CheckOut, record, null, null, null, null);
+    }
+
+    /// <summary>
+    /// Smart مغادرة reconciliation on the LEAVE_RETURN side:
+    ///   delta &lt; -tolerance → silent shrink + balance refund (Personal) + credit adjust
+    ///   |delta| ≤ tolerance  → on-time, no-op
+    ///   delta &gt; +tolerance  → return extension payload (mobile prompts user)
+    /// Mirrors the previous AttendanceController/QrAttendanceController duplicated logic, now centralized.
+    /// </summary>
+    private async Task<(ExtensionInfo? extension, ShrinkInfo? shrink)> ApplyReturnReconciliationAsync(
+        EarlyLeaveRequest leave, TimeOnly nowJordan)
+    {
+        var delta = SignedMinutes(nowJordan, leave.EndTime);
+
+        if (delta < -RETURN_TOLERANCE_MIN)
+        {
+            // Early return — auto-shrink.
+            var oldMinutes = leave.Minutes;
+            var newMinutes = SignedMinutes(nowJordan, leave.StartTime);
+            if (newMinutes <= 0 || newMinutes >= oldMinutes)
+                return (null, null); // nothing to shrink (defensive)
+
+            var refunded = oldMinutes - newMinutes;
+            leave.EndTime = nowJordan;
+            leave.Minutes = newMinutes;
+
+            if (leave.Kind == EarlyLeaveKind.Personal)
+            {
+                var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                    .FirstOrDefaultAsync(b => b.EmployeeId == leave.EmployeeId
+                                           && b.LeaveType!.Code == "ANNUAL"
+                                           && b.Year == leave.Date.Year);
+                if (bal is not null) bal.UsedHours -= refunded / 60m;
+            }
+            // Adjust matching credit row.
+            var mode = leave.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+            var credit = await db.AttendanceCredits
+                .Where(c => c.EmployeeId == leave.EmployeeId && c.Date == leave.Date && c.Mode == mode)
+                .OrderByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
+            if (credit is not null) credit.Minutes = newMinutes;
+
+            return (null, new ShrinkInfo(nowJordan.ToString("HH:mm"), refunded));
+        }
+
+        if (delta > RETURN_TOLERANCE_MIN)
+        {
+            // Late return — surface extension payload to the client.
+            return (
+                new ExtensionInfo(
+                    leave.Id,
+                    delta,
+                    leave.EndTime.ToString("HH:mm"),
+                    nowJordan.ToString("HH:mm"),
+                    leave.Kind.ToString()),
+                null
+            );
+        }
+
+        return (null, null);  // on-time
+    }
+
+    // ─── Pure helpers ────────────────────────────────────────────────────────
+
+    private static int SignedMinutes(TimeOnly later, TimeOnly earlier) =>
+        (later.Hour * 60 + later.Minute) - (earlier.Hour * 60 + earlier.Minute);
+
+    private static int AbsMinutes(TimeOnly a, TimeOnly b) =>
+        Math.Abs(SignedMinutes(a, b));
+
+    private static TimeOnly AddMinutes(TimeOnly t, int minutes)
+    {
+        var total = t.Hour * 60 + t.Minute + minutes;
+        if (total < 0) total = 0;
+        if (total > 1439) total = 1439;
+        return new TimeOnly(total / 60, total % 60);
+    }
+}
+
+/// <summary>
+/// Pure read-side: derive late/early/leaveOverrun for a (record, leaves) pair
+/// without touching the DB. Used by the admin list endpoint and the today-context endpoint.
+/// </summary>
+public static class AttendanceMath
+{
+    public record DayMissingBreakdown(int Late, int Early, int LeaveOverrun, int Effective);
+
+    /// <summary>
+    /// Computes the breakdown of missing minutes for a single day.
+    /// Honors the boundary-leave rule: a leave covering WorkStart shifts effective_start to leave.EndTime,
+    /// and a leave covering WorkEnd shifts effective_end to leave.StartTime. Mid-day leaves only contribute
+    /// to LeaveOverrun (the late-return tail past EndTime + tolerance).
+    /// </summary>
+    public static DayMissingBreakdown Compute(
+        AttendanceRecord? record,
+        IEnumerable<EarlyLeaveRequest> approvedLeaves,
+        TimeOnly? workStart,
+        TimeOnly? workEnd)
+    {
+        if (record is null || record.CheckInAt is null || workStart is null || workEnd is null)
+            return new(0, 0, 0, 0);
+
+        // We compare in Jordan local time (the schedule is local).
+        var checkInJ = record.CheckInAt.Value.ToOffset(TimeSpan.FromHours(3));
+        var checkOutJ = record.CheckOutAt?.ToOffset(TimeSpan.FromHours(3));
+        var checkInTime = TimeOnly.FromTimeSpan(checkInJ.TimeOfDay);
+        var checkOutTime = checkOutJ.HasValue ? TimeOnly.FromTimeSpan(checkOutJ.Value.TimeOfDay) : (TimeOnly?)null;
+
+        var leaves = approvedLeaves.OrderBy(l => l.StartTime).ToList();
+        var morningLeave = leaves.FirstOrDefault(l => l.StartTime <= workStart.Value && workStart.Value < l.EndTime);
+        var eveningLeave = leaves.FirstOrDefault(l => l.StartTime < workEnd.Value && workEnd.Value <= l.EndTime);
+
+        var effectiveStart = morningLeave?.EndTime ?? workStart.Value;
+        var effectiveEnd   = eveningLeave?.StartTime ?? workEnd.Value;
+
+        var late  = Math.Max(0, Signed(checkInTime, effectiveStart));
+        var early = checkOutTime.HasValue
+            ? Math.Max(0, Signed(effectiveEnd, checkOutTime.Value))
+            : 0;
+
+        var leaveOverrun = 0;
+        foreach (var l in leaves)
+        {
+            if (l == morningLeave || l == eveningLeave) continue; // boundary leaves don't overrun
+            if (l.ActualInAt is null) continue;                   // unused or never returned via scan
+            var inJ = l.ActualInAt.Value.ToOffset(TimeSpan.FromHours(3));
+            var inT = TimeOnly.FromTimeSpan(inJ.TimeOfDay);
+            var over = Signed(inT, l.EndTime);
+            if (over > AttendanceClassifierService.RETURN_TOLERANCE_MIN)
+                leaveOverrun += over;
+        }
+
+        return new(late, early, leaveOverrun, late + early + leaveOverrun);
+    }
+
+    private static int Signed(TimeOnly later, TimeOnly earlier) =>
+        (later.Hour * 60 + later.Minute) - (earlier.Hour * 60 + earlier.Minute);
+}

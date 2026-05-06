@@ -30,6 +30,7 @@ builder.Services.AddDbContext<PulseHrDbContext>(opt =>
 builder.Services.AddScoped<SscCalculationService>();
 builder.Services.AddScoped<IncomeTaxService>();
 builder.Services.AddScoped<GeofenceService>();
+builder.Services.AddScoped<PulseHr.Api.Services.AttendanceClassifierService>();
 builder.Services.AddScoped<LeaveBalanceService>();
 builder.Services.AddScoped<JwtService>();
 

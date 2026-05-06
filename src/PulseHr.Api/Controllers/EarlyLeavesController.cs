@@ -57,6 +57,18 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
                 requested = minutes,
             });
 
+        // Phase 15: reject overlapping leaves on the same date. Two leaves can be back-to-back
+        // (StartTime == EndTime), but [a.StartTime, a.EndTime) ∩ [req.StartTime, req.EndTime) ≠ ∅ is bad.
+        var overlap = await db.EarlyLeaveRequests
+            .AnyAsync(r => r.EmployeeId == employeeId.Value
+                        && r.Date == req.Date
+                        && r.Status != EarlyLeaveStatus.Rejected
+                        && r.Status != EarlyLeaveStatus.Cancelled
+                        && r.StartTime < req.EndTime
+                        && req.StartTime < r.EndTime);
+        if (overlap)
+            return BadRequest(new { error = "OverlappingLeave" });
+
         var employee = await db.Employees.FirstAsync(e => e.Id == employeeId.Value);
 
         // Top-of-chain auto-approval: SuperAdmin, or HRAdmin without a manager, has no one
@@ -297,6 +309,83 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         if (credit != null) credit.Minutes = newMinutes;
     }
 
+    /// <summary>
+    /// Phase 15: cancel an Approved مغادرة that was never scanned. Allowed for the request owner
+    /// (employee mobile) or admins (SuperAdmin / HRAdmin). Refunds Personal balance + deletes
+    /// the matching AttendanceCredit. Returns 409 if either ActualOutAt or ActualInAt is non-null.
+    /// </summary>
+    [HttpPost("{id}/cancel")]
+    public async Task<IActionResult> Cancel(Guid id)
+    {
+        var req = await db.EarlyLeaveRequests.FirstOrDefaultAsync(r => r.Id == id);
+        if (req == null) return NotFound();
+
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? "";
+        var isAdmin = role == "SuperAdmin" || role == "HRAdmin";
+        var myEmployeeId = await User.GetEmployeeIdAsync(db);
+        var isOwner = myEmployeeId.HasValue && req.EmployeeId == myEmployeeId.Value;
+        if (!isAdmin && !isOwner) return Forbid();
+
+        if (req.Status != EarlyLeaveStatus.Approved)
+            return BadRequest(new { error = "OnlyApprovedCanCancel" });
+        if (req.ActualOutAt != null || req.ActualInAt != null)
+            return Conflict(new { error = "CannotCancelTakenLeave" });
+
+        req.Status = EarlyLeaveStatus.Cancelled;
+        req.RejectedAt = DateTimeOffset.UtcNow;   // reuse the timestamp field for "finalized at"
+
+        // Refund Personal balance.
+        if (req.Kind == EarlyLeaveKind.Personal)
+        {
+            var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                .FirstOrDefaultAsync(b => b.EmployeeId == req.EmployeeId
+                                       && b.LeaveType!.Code == "ANNUAL"
+                                       && b.Year == req.Date.Year);
+            if (bal != null) bal.UsedHours -= req.Minutes / 60m;
+        }
+
+        // Delete matching AttendanceCredit row(s) for this date+mode.
+        var mode = req.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+        var credits = await db.AttendanceCredits
+            .Where(c => c.EmployeeId == req.EmployeeId && c.Date == req.Date && c.Mode == mode)
+            .ToListAsync();
+        if (credits.Count > 0) db.AttendanceCredits.RemoveRange(credits);
+
+        await db.SaveChangesAsync();
+        return Ok(Project(req, await db.Employees.FirstAsync(e => e.Id == req.EmployeeId)));
+    }
+
+    /// <summary>
+    /// Phase 15: admin marks an unused Approved مغادرة as taken (employee forgot to scan).
+    /// Sets ActualOutAt = leave.StartTime, ActualInAt = leave.EndTime in Jordan local time on the leave date.
+    /// Geo fields stay NULL (no real scan happened) — admin row will show "Manual" instead of two badges.
+    /// No balance impact — it was already deducted on approval.
+    /// </summary>
+    [HttpPost("{id}/mark-taken")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> MarkTaken(Guid id)
+    {
+        var req = await db.EarlyLeaveRequests.Include(r => r.Employee).FirstOrDefaultAsync(r => r.Id == id);
+        if (req == null) return NotFound();
+        if (req.Status != EarlyLeaveStatus.Approved)
+            return BadRequest(new { error = "OnlyApprovedCanBeMarkedTaken" });
+        if (req.ActualOutAt != null || req.ActualInAt != null)
+            return Conflict(new { error = "AlreadyHasActualTimes" });
+
+        // Build Jordan-time DateTimeOffsets for the leave's start/end on its date.
+        var jordanOffset = TimeSpan.FromHours(3);
+        req.ActualOutAt = new DateTimeOffset(
+            req.Date.Year, req.Date.Month, req.Date.Day,
+            req.StartTime.Hour, req.StartTime.Minute, 0, jordanOffset);
+        req.ActualInAt = new DateTimeOffset(
+            req.Date.Year, req.Date.Month, req.Date.Day,
+            req.EndTime.Hour, req.EndTime.Minute, 0, jordanOffset);
+        // Geo + InRange fields intentionally left NULL — UI distinguishes manual marks.
+
+        await db.SaveChangesAsync();
+        return Ok(Project(req, req.Employee!));
+    }
+
     private static object Project(EarlyLeaveRequest x, Employee emp) => new
     {
         x.Id,
@@ -315,6 +404,10 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         x.HrApprovedAt,
         x.RejectedAt,
         x.RejectionNote,
+        x.ActualOutAt,
+        x.ActualInAt,
+        x.ActualOutInRange,
+        x.ActualInInRange,
         x.CreatedAt,
     };
 }

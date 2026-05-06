@@ -79,8 +79,6 @@ public static class DbSeeder
                 int endOffset = rng.Next(-10, 31);
                 var checkIn = workStart.AddMinutes(startOffset);
                 var checkOut = workEnd.AddMinutes(endOffset);
-                int lateMinutes = MinutesBetween(checkIn, workStart);
-                int checkOutLateMinutes = MinutesBetween(checkOut, workEnd);
 
                 db.AttendanceRecords.Add(new AttendanceRecord
                 {
@@ -93,9 +91,8 @@ public static class DbSeeder
                     CheckOutLat = 31.9454m, CheckOutLng = 35.9284m,
                     BranchId = branch.Id,
                     IsWithinGeo = true,
+                    IsCheckOutWithinGeo = true,
                     MockGpsFlag = false,
-                    LateMinutes = lateMinutes,
-                    CheckOutLateMinutes = checkOutLateMinutes,
                     DeviceId = "DEMO-" + emp.EmployeeCode,
                 });
                 added++;
@@ -289,38 +286,16 @@ public static class DbSeeder
         if (added > 0) await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// Phase 15 housekeeping: ensure departments have a sane WorkDays bitmask.
+    /// (Pre-Phase-15 this method also backfilled LateMinutes/CheckOutLateMinutes
+    ///  on every AttendanceRecord — those columns are now derived at read-time.)
+    /// </summary>
     public static async Task BackfillAttendanceLateMinutesAsync(PulseHrDbContext db)
     {
-        // Backfill any department with WorkDays = 0 to Sun-Thu (31)
         var deptsMissingWorkDays = await db.Departments.Where(d => d.WorkDays == 0).ToListAsync();
         foreach (var d in deptsMissingWorkDays) d.WorkDays = 31;
         if (deptsMissingWorkDays.Count > 0) await db.SaveChangesAsync();
-
-        var records = await db.AttendanceRecords
-            .Include(a => a.Employee)
-                .ThenInclude(e => e!.Department)
-            .ToListAsync();
-
-        var dirty = 0;
-        foreach (var r in records)
-        {
-            var dept = r.Employee?.Department;
-            if (dept?.WorkStartTime is { } workStart && r.CheckInAt is { } ci)
-            {
-                var local = ci.ToOffset(TimeSpan.FromHours(3));
-                var t = new TimeOnly(local.Hour, local.Minute);
-                var fresh = MinutesBetween(t, workStart);
-                if (r.LateMinutes != fresh) { r.LateMinutes = fresh; dirty++; }
-            }
-            if (dept?.WorkEndTime is { } workEnd && r.CheckOutAt is { } co)
-            {
-                var local = co.ToOffset(TimeSpan.FromHours(3));
-                var t = new TimeOnly(local.Hour, local.Minute);
-                var fresh = MinutesBetween(t, workEnd);
-                if (r.CheckOutLateMinutes != fresh) { r.CheckOutLateMinutes = fresh; dirty++; }
-            }
-        }
-        if (dirty > 0) await db.SaveChangesAsync();
     }
 
     public static async Task SeedAsync(PulseHrDbContext db)

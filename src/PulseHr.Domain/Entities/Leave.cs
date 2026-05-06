@@ -118,6 +118,24 @@ public class EarlyLeaveRequest
     public DateTimeOffset? RejectedAt { get; set; }
     public string? RejectionNote { get; set; }
 
+    /// <summary>
+    /// When the employee scanned to leave for this مغادرة. NULL when:
+    ///   (a) the leave touches WorkStart (no scan needed before the morning leave),
+    ///   (b) the leave is unused (employee never scanned), or
+    ///   (c) it was filled by the admin via mark-as-taken (in which case ActualOutAt = StartTime).
+    /// Phase 15.
+    /// </summary>
+    public DateTimeOffset? ActualOutAt { get; set; }
+    /// <summary>When the employee scanned to return. Mirrors ActualOutAt's semantics.</summary>
+    public DateTimeOffset? ActualInAt { get; set; }
+    public decimal? ActualOutLat { get; set; }
+    public decimal? ActualOutLng { get; set; }
+    public decimal? ActualInLat { get; set; }
+    public decimal? ActualInLng { get; set; }
+    /// <summary>True if the leave-out scan's GPS was inside the branch geofence. NULL if no scan happened.</summary>
+    public bool? ActualOutInRange { get; set; }
+    public bool? ActualInInRange { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public Employee? Employee { get; set; }

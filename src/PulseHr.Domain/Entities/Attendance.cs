@@ -13,20 +13,14 @@ public class AttendanceRecord
     public decimal? CheckOutLng { get; set; }
     public Guid? BranchId { get; set; }
     public bool IsWithinGeo { get; set; }
+    /// <summary>True if the check-out scan's GPS was inside the branch geofence. NULL while day is open.</summary>
+    public bool? IsCheckOutWithinGeo { get; set; }
     public string? DeviceId { get; set; }
     public string? IpAddress { get; set; }
     public bool MockGpsFlag { get; set; }
-    public int? LateMinutes { get; set; }
-    public int? CheckOutLateMinutes { get; set; }
     public string? Notes { get; set; }
-    /// <summary>
-    /// Optional link to the مغادرة request that produced this segment (for audit / future expand-row UI).
-    /// Nullable; v1 ships empty — population is a follow-up.
-    /// </summary>
-    public Guid? SourceEarlyLeaveRequestId { get; set; }
     public Employee? Employee { get; set; }
     public Branch? Branch { get; set; }
-    public EarlyLeaveRequest? SourceEarlyLeaveRequest { get; set; }
 }
 
 /// <summary>

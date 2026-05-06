@@ -179,9 +179,6 @@ namespace PulseHr.Infrastructure.Migrations
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
 
-                    b.Property<int?>("CheckOutLateMinutes")
-                        .HasColumnType("int");
-
                     b.Property<decimal?>("CheckOutLng")
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
@@ -200,11 +197,11 @@ namespace PulseHr.Infrastructure.Migrations
                         .HasMaxLength(45)
                         .HasColumnType("nvarchar(45)");
 
-                    b.Property<bool>("IsWithinGeo")
+                    b.Property<bool?>("IsCheckOutWithinGeo")
                         .HasColumnType("bit");
 
-                    b.Property<int?>("LateMinutes")
-                        .HasColumnType("int");
+                    b.Property<bool>("IsWithinGeo")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("MockGpsFlag")
                         .HasColumnType("bit");
@@ -212,16 +209,12 @@ namespace PulseHr.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<Guid?>("SourceEarlyLeaveRequestId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
 
-                    b.HasIndex("SourceEarlyLeaveRequestId");
-
-                    b.HasIndex("EmployeeId", "Date");
+                    b.HasIndex("EmployeeId", "Date")
+                        .IsUnique();
 
                     b.ToTable("attendance_records", (string)null);
                 });
@@ -379,6 +372,34 @@ namespace PulseHr.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("ActualInAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool?>("ActualInInRange")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("ActualInLat")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("ActualInLng")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<DateTimeOffset?>("ActualOutAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool?>("ActualOutInRange")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("ActualOutLat")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal?>("ActualOutLng")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -437,6 +458,8 @@ namespace PulseHr.Infrastructure.Migrations
                     b.HasIndex("ManagerId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("Date", "Status");
 
                     b.HasIndex("EmployeeId", "Date");
 
@@ -1580,16 +1603,9 @@ namespace PulseHr.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("PulseHr.Domain.Entities.EarlyLeaveRequest", "SourceEarlyLeaveRequest")
-                        .WithMany()
-                        .HasForeignKey("SourceEarlyLeaveRequestId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.Navigation("Branch");
 
                     b.Navigation("Employee");
-
-                    b.Navigation("SourceEarlyLeaveRequest");
                 });
 
             modelBuilder.Entity("PulseHr.Domain.Entities.Contract", b =>
