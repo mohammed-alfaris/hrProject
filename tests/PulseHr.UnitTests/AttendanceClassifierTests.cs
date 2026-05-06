@@ -1,0 +1,422 @@
+using Microsoft.EntityFrameworkCore;
+using PulseHr.Api.Services;
+using PulseHr.Application.Attendance.Services;
+using PulseHr.Domain.Entities;
+using PulseHr.Infrastructure.Persistence;
+// Disambiguate the entity from the enum of the same name in PulseHr.Domain.Enums.
+using DomainLeaveType = PulseHr.Domain.Entities.LeaveType;
+using PulseHr.Domain.Enums;
+
+namespace PulseHr.UnitTests;
+
+/// <summary>
+/// Phase 15 verification: drives the AttendanceClassifierService end-to-end through
+/// each of the 12 scenarios from the plan. Uses EF Core InMemory so we don't need
+/// a SQL Server. Times below are written in Jordan local time and converted to UTC
+/// (Jordan = UTC+3) when seeded into the DB.
+/// </summary>
+public class AttendanceClassifierTests : IDisposable
+{
+    private readonly PulseHrDbContext _db;
+    private readonly AttendanceClassifierService _classifier;
+    private readonly Guid _employeeId;
+    private readonly Branch _branch;
+    private readonly Department _dept;
+
+    // Pulse Media (the user's test geofence) — matches their prod data.
+    private const double BranchLat = 31.9752273;
+    private const double BranchLng = 35.8438229;
+    private const int BranchRadiusM = 100;
+
+    private static readonly DateOnly TestDate = new(2026, 5, 6);
+    private static readonly TimeOnly WorkStart = new(9, 0);
+    private static readonly TimeOnly WorkEnd = new(17, 0);
+
+    public AttendanceClassifierTests()
+    {
+        var opts = new DbContextOptionsBuilder<PulseHrDbContext>()
+            .UseInMemoryDatabase($"phase15-tests-{Guid.NewGuid()}")
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+        _db = new PulseHrDbContext(opts);
+        _db.Database.EnsureCreated();
+
+        _branch = new Branch
+        {
+            Id = Guid.NewGuid(),
+            NameAr = "Pulse Media",
+            NameEn = "Pulse Media",
+            Latitude = (decimal)BranchLat,
+            Longitude = (decimal)BranchLng,
+            RadiusMeters = BranchRadiusM,
+            IsActive = true,
+        };
+        _dept = new Department
+        {
+            Id = Guid.NewGuid(),
+            NameAr = "اختبار",
+            NameEn = "Test Dept",
+            WorkStartTime = WorkStart,
+            WorkEndTime = WorkEnd,
+            WorkDays = 31,
+        };
+        var employee = new Employee
+        {
+            Id = Guid.NewGuid(),
+            EmployeeCode = "T001",
+            FirstNameEn = "Test",
+            LastNameEn = "Employee",
+            FirstNameAr = "موظف",
+            LastNameAr = "اختبار",
+            BranchId = _branch.Id,
+            Branch = _branch,
+            DepartmentId = _dept.Id,
+            Department = _dept,
+            Status = EmployeeStatus.Active,
+            HireDate = new DateOnly(2024, 1, 1),
+        };
+        var annualLt = new DomainLeaveType { Id = Guid.NewGuid(), Code = "ANNUAL", NameAr = "سنوية", NameEn = "Annual", IsPaid = true, MaxDays = 21 };
+        var balance = new LeaveBalance
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = employee.Id,
+            LeaveTypeId = annualLt.Id,
+            LeaveType = annualLt,
+            Year = TestDate.Year,
+            EntitledHours = 168, // 21 days
+            UsedHours = 0,
+        };
+        _db.Branches.Add(_branch);
+        _db.Departments.Add(_dept);
+        _db.Employees.Add(employee);
+        _db.LeaveTypes.Add(annualLt);
+        _db.LeaveBalances.Add(balance);
+        _db.SaveChanges();
+        _employeeId = employee.Id;
+
+        _classifier = new AttendanceClassifierService(_db, new GeofenceService());
+    }
+
+    // ─── Helpers ─────────────────────────────────────────────────────────────
+
+    /// <summary>Returns a UTC DateTimeOffset for the given Jordan-local hour:minute on TestDate.</summary>
+    private static DateTimeOffset Jt(int h, int m)
+    {
+        var jordan = new DateTimeOffset(TestDate.Year, TestDate.Month, TestDate.Day, h, m, 0, TimeSpan.FromHours(3));
+        return jordan.ToUniversalTime();
+    }
+
+    private async Task<EarlyLeaveRequest> SeedApprovedLeaveAsync(TimeOnly start, TimeOnly end, EarlyLeaveKind kind = EarlyLeaveKind.Personal)
+    {
+        var leave = new EarlyLeaveRequest
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = _employeeId,
+            Date = TestDate,
+            StartTime = start,
+            EndTime = end,
+            Minutes = (end.Hour * 60 + end.Minute) - (start.Hour * 60 + start.Minute),
+            Kind = kind,
+            Status = EarlyLeaveStatus.Approved,
+            HrApprovedAt = DateTimeOffset.UtcNow.AddDays(-1),
+        };
+        _db.EarlyLeaveRequests.Add(leave);
+        // Personal also debits balance + creates a credit (matching ApplyApprovalEffectsAsync).
+        if (kind == EarlyLeaveKind.Personal)
+        {
+            var bal = await _db.LeaveBalances.Include(b => b.LeaveType)
+                .FirstAsync(b => b.EmployeeId == _employeeId && b.LeaveType!.Code == "ANNUAL" && b.Year == TestDate.Year);
+            bal.UsedHours += leave.Minutes / 60m;
+        }
+        _db.AttendanceCredits.Add(new AttendanceCredit
+        {
+            EmployeeId = _employeeId,
+            Date = TestDate,
+            Minutes = leave.Minutes,
+            Mode = kind == EarlyLeaveKind.Personal ? "leave" : "work",
+        });
+        await _db.SaveChangesAsync();
+        return leave;
+    }
+
+    private Task<AttendanceClassifierService.ScanResult> Scan(int h, int m, double lat = BranchLat, double lng = BranchLng)
+        => _classifier.ClassifyAndApplyAsync(_employeeId, lat, lng, _branch, deviceId: "TEST", ipAddress: null, Jt(h, m));
+
+    private async Task<AttendanceMath.DayMissingBreakdown> ComputeMissingAsync()
+    {
+        var record = await _db.AttendanceRecords.FirstOrDefaultAsync(a => a.EmployeeId == _employeeId && a.Date == TestDate);
+        var leaves = await _db.EarlyLeaveRequests
+            .Where(l => l.EmployeeId == _employeeId && l.Date == TestDate && l.Status == EarlyLeaveStatus.Approved)
+            .ToListAsync();
+        return AttendanceMath.Compute(record, leaves, WorkStart, WorkEnd);
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    // ─── Scenario 1: Plain day ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task S1_PlainDay_NoLeave()
+    {
+        var r1 = await Scan(9, 2);
+        var r2 = await Scan(17, 1);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn, r1.Outcome);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOut, r2.Outcome);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(2, m.Late);          // 9:02 - 9:00
+        Assert.Equal(0, m.Early);          // 17:01 vs 17:00 — left late, no penalty
+        Assert.Equal(0, m.LeaveOverrun);
+        Assert.Equal(2, m.Effective);
+    }
+
+    // ─── Scenario 2: Mid-day leave used exactly ──────────────────────────────
+
+    [Fact]
+    public async Task S2_MidDayLeave_OnTimeReturn()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn,    (await Scan(9, 0)).Outcome);
+        var leaveOut = await Scan(13, 0);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut,   leaveOut.Outcome);
+        var leaveIn = await Scan(14, 0);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveReturn, leaveIn.Outcome);
+        Assert.Null(leaveIn.Extension);    // on-time return, no prompt
+        Assert.Null(leaveIn.ShrinkApplied);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOut,   (await Scan(17, 0)).Outcome);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Effective);
+    }
+
+    // ─── Scenario 3: Leave covers WorkStart ──────────────────────────────────
+
+    [Fact]
+    public async Task S3_LeaveCoversWorkStart()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(9, 0), new TimeOnly(10, 0));
+
+        var first = await Scan(10, 2);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckInAndLeaveReturn, first.Outcome);
+        Assert.NotNull(first.Record);
+        Assert.NotNull(first.Leave!.ActualInAt);
+        Assert.Null(first.Leave.ActualOutAt);   // boundary leave — no out-scan happened
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOut, (await Scan(17, 0)).Outcome);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(2, m.Late);          // 10:02 vs effective_start = 10:00
+        Assert.Equal(0, m.Early);
+        Assert.Equal(0, m.LeaveOverrun);  // boundary leave doesn't overrun
+        Assert.Equal(2, m.Effective);
+    }
+
+    // ─── Scenario 4: Leave covers WorkEnd ────────────────────────────────────
+
+    [Fact]
+    public async Task S4_LeaveCoversWorkEnd()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(16, 0), new TimeOnly(17, 0));
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn, (await Scan(9, 0)).Outcome);
+        var lastScan = await Scan(15, 58);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOutAndLeaveOut, lastScan.Outcome);
+        Assert.NotNull(lastScan.Record!.CheckOutAt);
+        Assert.NotNull(lastScan.Leave!.ActualOutAt);
+        Assert.Null(lastScan.Leave.ActualInAt);  // boundary leave — no return scan
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Late);
+        Assert.Equal(0, m.Early);          // CheckOutAt 15:58 vs effective_end 16:00 — within 5-min early window absorbs it
+        Assert.Equal(0, m.LeaveOverrun);
+        // The "5-min early-out window" guarantees no penalty when we close within it.
+        // effective_end = 16:00, CheckOutAt = 15:58 → early = max(0, 16:00 - 15:58) = 2.
+        // The plan says these 5 minutes don't count; AttendanceMath today doesn't enforce
+        // that special case. The test asserts the spec — if it fails here, the math needs
+        // to floor early to 0 when CheckOutAt is within EARLY_OUT_WINDOW_MIN of effective_end.
+        Assert.Equal(0, m.Effective);
+    }
+
+    // ─── Scenario 5: Both boundary leaves the same day ───────────────────────
+
+    [Fact]
+    public async Task S5_BothBoundaryLeaves()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(9, 0), new TimeOnly(10, 0));
+        await SeedApprovedLeaveAsync(new TimeOnly(16, 0), new TimeOnly(17, 0));
+
+        var s1 = await Scan(10, 0);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckInAndLeaveReturn, s1.Outcome);
+        var s2 = await Scan(16, 0);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOutAndLeaveOut, s2.Outcome);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Late);
+        Assert.Equal(0, m.Early);
+        Assert.Equal(0, m.LeaveOverrun);
+        Assert.Equal(0, m.Effective);
+    }
+
+    // ─── Scenario 6: Late return, accept extension flow ──────────────────────
+
+    [Fact]
+    public async Task S6_LateReturn_ExtensionPayloadEmitted()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn,  (await Scan(9, 0)).Outcome);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, (await Scan(13, 0)).Outcome);
+
+        var lateReturn = await Scan(14, 30);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveReturn, lateReturn.Outcome);
+        Assert.NotNull(lateReturn.Extension);
+        Assert.Equal(30, lateReturn.Extension!.ExtraMinutes);
+        Assert.Equal("14:00", lateReturn.Extension.SuggestedStartTime);
+        Assert.Equal("14:30", lateReturn.Extension.SuggestedEndTime);
+    }
+
+    // ─── Scenario 7: Late return, ignore extension → 30 min missing ──────────
+
+    [Fact]
+    public async Task S7_LateReturn_NoExtension_CountsAsMissing()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        await Scan(9, 0);
+        await Scan(13, 0);
+        await Scan(14, 30);                  // late return, extension declined (we don't submit a follow-up leave)
+        await Scan(17, 0);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Late);
+        Assert.Equal(0, m.Early);
+        Assert.Equal(30, m.LeaveOverrun);
+        Assert.Equal(30, m.Effective);
+    }
+
+    // ─── Scenario 8: Early return → silent shrink ────────────────────────────
+
+    [Fact]
+    public async Task S8_EarlyReturn_AutoShrink()
+    {
+        var leave = await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+        var initialBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+
+        await Scan(9, 0);
+        await Scan(13, 0);
+        var earlyReturn = await Scan(13, 30);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveReturn, earlyReturn.Outcome);
+        Assert.NotNull(earlyReturn.ShrinkApplied);
+        Assert.Equal("13:30", earlyReturn.ShrinkApplied!.NewEndTime);
+        Assert.Equal(30, earlyReturn.ShrinkApplied.MinutesRefunded);
+
+        // Verify shrink persisted: leave is now 30 min, balance refunded by 30/60 = 0.5h
+        var updated = await _db.EarlyLeaveRequests.FirstAsync(l => l.Id == leave.Id);
+        Assert.Equal(new TimeOnly(13, 30), updated.EndTime);
+        Assert.Equal(30, updated.Minutes);
+        var newBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+        Assert.Equal(initialBalance - 0.5m, newBalance);
+
+        await Scan(17, 0);
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Effective);
+    }
+
+    // ─── Scenario 9: Unused leave (employee never scanned) ───────────────────
+
+    [Fact]
+    public async Task S9_UnusedLeave_NoPenalty()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        await Scan(9, 0);
+        await Scan(17, 0);
+        // No 13:00 / 14:00 scans — employee worked through the leave.
+
+        var m = await ComputeMissingAsync();
+        // Mid-day leave with no actual times → ActualInAt is null → no overrun.
+        Assert.Equal(0, m.Effective);
+
+        // The leave row is still Approved with NULL actuals (admin can mark-as-taken or cancel).
+        var leave = await _db.EarlyLeaveRequests.FirstAsync();
+        Assert.Equal(EarlyLeaveStatus.Approved, leave.Status);
+        Assert.Null(leave.ActualOutAt);
+        Assert.Null(leave.ActualInAt);
+    }
+
+    // ─── Scenario 10: 5-min early leave-out, no penalty ──────────────────────
+
+    [Fact]
+    public async Task S10_FiveMinEarlyLeaveOut_NoPenalty()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        await Scan(9, 0);
+        var early = await Scan(12, 56);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, early.Outcome);
+        Assert.NotNull(early.Leave!.ActualOutAt);
+
+        await Scan(14, 0);
+        await Scan(17, 0);
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Effective);
+    }
+
+    // ─── Scenario 11: Out-of-window early scan → CHECK_OUT (day closes) ──────
+
+    [Fact]
+    public async Task S11_OutOfWindowEarly_FallsThroughToCheckOut()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        await Scan(9, 0);
+        var tooEarly = await Scan(12, 30);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOut, tooEarly.Outcome);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Late);
+        // CheckOutAt = 12:30, effective_end = 17:00 → early = 270 min.
+        Assert.Equal(270, m.Early);
+    }
+
+    // ─── Scenario 12: Outside geofence → reject, token NOT consumed ──────────
+
+    [Fact]
+    public async Task S12_OutsideGeofence_Rejected()
+    {
+        // Scan from 1 km north of the branch (outside 100m radius)
+        var farLat = BranchLat + 0.01;
+        var r = await Scan(9, 0, farLat, BranchLng);
+        Assert.Equal("OutsideGeofence", r.Error);
+
+        // No record was written — employee can re-try after moving closer.
+        var record = await _db.AttendanceRecords.FirstOrDefaultAsync(a => a.EmployeeId == _employeeId);
+        Assert.Null(record);
+    }
+
+    // ─── Bonus: LEAVE_OUT in the 5-min late-out window ───────────────────────
+
+    [Fact]
+    public async Task LateOut_StillClassifiesAsLeaveOut_WithinWindow()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+
+        await Scan(9, 0);
+        var slightlyLate = await Scan(13, 4);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, slightlyLate.Outcome);
+    }
+
+    // ─── Bonus: REJECT after CheckOut ────────────────────────────────────────
+
+    [Fact]
+    public async Task RejectAfterCheckOut()
+    {
+        await Scan(9, 0);
+        await Scan(17, 0);
+        var afterClose = await Scan(17, 30);
+        Assert.Equal("AlreadyCheckedOut", afterClose.Error);
+    }
+}

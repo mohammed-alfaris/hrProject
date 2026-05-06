@@ -95,13 +95,18 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
             .OrderBy(l => l.StartTime)
             .ToListAsync();
 
-        // ─── 0. Reject if a leave currently covers `now` (and we're not at its EndTime).
+        // ─── 0. Reject if a leave currently covers `now` AND no other branch can claim it.
+        // This catches "employee never scanned for an approved full-day leave and is trying to scan
+        // mid-window." We must NOT reject scans that fall inside a normal LEAVE_OUT window
+        // (StartTime ± LATE_OUT_WINDOW_MIN) or LEAVE_RETURN window (EndTime ± RETURN_TOLERANCE_MIN),
+        // and must NOT reject the morning-leave end scan that opens the day.
         var covering = leaves.FirstOrDefault(l => l.StartTime <= nowJordan && nowJordan < l.EndTime);
-        if (covering is not null && AbsMinutes(nowJordan, covering.EndTime) > RETURN_TOLERANCE_MIN
+        if (covering is not null
+            && AbsMinutes(nowJordan, covering.EndTime) > RETURN_TOLERANCE_MIN
+            && AbsMinutes(nowJordan, covering.StartTime) > LATE_OUT_WINDOW_MIN
             && covering.ActualOutAt is null && covering.ActualInAt is null)
         {
-            // Full-day leave or covering window without a scan-out — employee should not be scanning.
-            // BUT: if the leave covers WorkStart and this is the morning return, fall through (handled in §2).
+            // Even after the boundary checks above, give the morning-leave-cover path one more pass.
             var isMorningCover = workStart is { } ws && covering.StartTime <= ws && ws < covering.EndTime;
             if (!isMorningCover)
                 return new ScanResult(Outcome.RejectOnFullDayLeave, record, covering, null, null, "OnFullDayLeave");
@@ -380,6 +385,12 @@ public static class AttendanceMath
         var early = checkOutTime.HasValue
             ? Math.Max(0, Signed(effectiveEnd, checkOutTime.Value))
             : 0;
+
+        // Phase 15: 5-min early-out window applies to evening boundary leaves.
+        // If we closed the day within 5 min of an evening leave's StartTime, the
+        // small slack is absorbed (matches the policy: "5 min before don't count").
+        if (eveningLeave is not null && early > 0 && early <= AttendanceClassifierService.EARLY_OUT_WINDOW_MIN)
+            early = 0;
 
         var leaveOverrun = 0;
         foreach (var l in leaves)
