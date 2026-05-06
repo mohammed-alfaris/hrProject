@@ -98,6 +98,13 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
           return l.isAr ? 'أنت خارج نطاق الفرع' : 'You are outside the branch area';
         case 'BranchMissing':
           return l.isAr ? 'إعدادات الفرع غير مكتملة' : 'Branch configuration incomplete';
+        // Phase 15 additions ───────────────────────────────────────────────
+        case 'AlreadyCheckedOut':
+          return l.isAr ? 'تم تسجيل انصرافك مسبقاً اليوم' : 'You already checked out today';
+        case 'OnFullDayLeave':
+          return l.isAr ? 'أنت في إجازة كاملة اليوم — لا حاجة للمسح' : 'You are on full-day leave — no scan needed';
+        case 'NoSchedule':
+          return l.isAr ? 'لا يوجد جدول دوام لقسمك' : 'No work schedule configured for your department';
       }
       switch (e.response?.statusCode) {
         case 403:

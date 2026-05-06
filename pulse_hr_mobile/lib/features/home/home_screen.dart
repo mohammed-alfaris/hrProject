@@ -131,11 +131,9 @@ class _CheckInCard extends ConsumerStatefulWidget {
 }
 
 class _CheckInCardState extends ConsumerState<_CheckInCard> {
-  /// Open the QR scan screen — the only path for check-in/out. The screen
-  /// itself handles the camera, GPS, busy/error states; on success it pops
-  /// with the server's scan response (action / record / extension). We then
-  /// refresh today's segment and surface the late-return extension dialog
-  /// when the response includes one.
+  /// Open the QR scan screen. Server returns one of six action verbs (Phase 15)
+  /// — checkIn, checkOut, leaveOut, leaveReturn, checkInAndLeaveReturn,
+  /// checkOutAndLeaveOut — and we surface a context-appropriate snackbar.
   Future<void> _scanQr() async {
     final res = await Navigator.of(context).push<Map<String, dynamic>?>(
       MaterialPageRoute(builder: (_) => const QrScanScreen()),
@@ -147,14 +145,42 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
     final l = widget.l;
     final action = (res['action'] as String?) ?? 'checkIn';
     final record = (res['record'] as Map?)?.cast<String, dynamic>();
-    final iso = action == 'checkOut'
-        ? (record?['checkOutAt'] as String?)
-        : (record?['checkInAt'] as String?);
-    final timeStr = iso == null
-        ? null
-        : (action == 'checkOut' ? l.checkedOutAt(_fmt(iso)) : l.checkedInAt(_fmt(iso)));
-    if (timeStr != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(timeStr)));
+    final leave = (res['leave'] as Map?)?.cast<String, dynamic>();
+
+    String? toast;
+    switch (action) {
+      case 'checkIn':
+        final iso = record?['checkInAt'] as String?;
+        if (iso != null) toast = l.checkedInAt(_fmt(iso));
+        break;
+      case 'checkOut':
+        final iso = record?['checkOutAt'] as String?;
+        if (iso != null) toast = l.checkedOutAt(_fmt(iso));
+        break;
+      case 'leaveOut':
+        final endIso = leave?['endTime'] as String?;
+        toast = l.isAr
+            ? 'بدأت المغادرة — عُد قبل ${endIso ?? ''}'
+            : 'Leave started — return by ${endIso ?? ''}';
+        break;
+      case 'leaveReturn':
+        toast = l.isAr ? 'أهلاً بعودتك' : 'Welcome back';
+        break;
+      case 'checkInAndLeaveReturn':
+        final iso = record?['checkInAt'] as String?;
+        toast = l.isAr
+            ? 'تم تسجيل الحضور${iso != null ? ' ${_fmt(iso)}' : ''} وانتهت المغادرة الصباحية'
+            : 'Checked in${iso != null ? ' at ${_fmt(iso)}' : ''} (morning leave ended)';
+        break;
+      case 'checkOutAndLeaveOut':
+        final iso = record?['checkOutAt'] as String?;
+        toast = l.isAr
+            ? 'تم تسجيل الانصراف${iso != null ? ' ${_fmt(iso)}' : ''} وبدأت المغادرة'
+            : 'Checked out${iso != null ? ' at ${_fmt(iso)}' : ''} (afternoon leave started)';
+        break;
+    }
+    if (toast != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(toast)));
     }
 
     final ext = res['extension'];
