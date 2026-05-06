@@ -63,4 +63,13 @@ export interface EarlyLeaveRequest {
 export const earlyLeavesService = {
   listForEmployee: (employeeId: string) =>
     api.get<EarlyLeaveRequest[]>(`/early-leaves/employee/${employeeId}`).then(r => r.data),
+
+  /** Phase 15: cancel an Approved مغادرة that hasn't been scanned yet.
+   *  Owner or admin. Returns 409 if ActualOutAt or ActualInAt is set. */
+  cancel: (id: string) =>
+    api.post(`/early-leaves/${id}/cancel`).then(r => r.data),
+
+  /** Phase 15: admin marks an unused Approved مغادرة as taken (employee forgot to scan). */
+  markTaken: (id: string) =>
+    api.post(`/early-leaves/${id}/mark-taken`).then(r => r.data),
 }

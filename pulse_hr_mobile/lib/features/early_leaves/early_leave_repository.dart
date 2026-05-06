@@ -43,6 +43,13 @@ class EarlyLeaveRepository {
     final r = await _dio.put('/early-leaves/requests/$id/reject', data: {if (note != null) 'note': note});
     return (r.data as Map).cast<String, dynamic>();
   }
+
+  /// Phase 15: cancel an Approved مغادرة that hasn't been scanned yet.
+  /// Owner can cancel their own; admins can cancel anyone's. 409 if scanned.
+  Future<Map<String, dynamic>> cancel(String id) async {
+    final r = await _dio.post('/early-leaves/$id/cancel');
+    return (r.data as Map).cast<String, dynamic>();
+  }
 }
 
 final earlyLeaveRepoProvider = Provider<EarlyLeaveRepository>((ref) => EarlyLeaveRepository(ref.watch(dioProvider)));

@@ -8,6 +8,7 @@ import '../../shared/widgets/num_text.dart';
 import '../auth/auth_provider.dart';
 import '../attendance/attendance_repository.dart';
 import '../attendance/qr_scan_screen.dart';
+import '../early_leaves/early_leave_repository.dart';
 import '../employees/employee_repository.dart';
 import '../leaves/leaves_repository.dart';
 
@@ -19,15 +20,12 @@ final homeBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, in
   ref.watch(sessionProvider);
   return ref.watch(leavesRepoProvider).myBalance(year: year);
 });
-final homeTodayAttProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
+/// Phase 15: today's state machine — replaces homeTodayAttProvider (multi-segment legacy).
+/// Returns the server's authoritative state ('NotCheckedIn' / 'Working' / 'OnLeave' / 'Done')
+/// plus the day's record + approved leaves (each with their scanState).
+final homeTodayContextProvider = FutureProvider<Map<String, dynamic>>((ref) {
   ref.watch(sessionProvider);
-  final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-  final list = await ref.watch(attendanceRepoProvider).myRecords(from: today, to: today);
-  if (list.isEmpty) return null;
-  // Multi-segment: pick the LATEST segment by checkInAt. The card asks Check In if it's
-  // closed (and you can start a new segment) or Check Out if it's still open.
-  list.sort((a, b) => (b['checkInAt'] ?? '').toString().compareTo((a['checkInAt'] ?? '').toString()));
-  return list.first;
+  return ref.watch(attendanceRepoProvider).todayContext();
 });
 
 class HomeScreen extends ConsumerWidget {
@@ -37,7 +35,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = L(ref.watch(localeProvider));
     final me = ref.watch(homeMeProvider);
-    final today = ref.watch(homeTodayAttProvider);
+    final ctx = ref.watch(homeTodayContextProvider);
     final balance = ref.watch(homeBalanceProvider(DateTime.now().year));
 
     return SingleChildScrollView(
@@ -80,9 +78,9 @@ class HomeScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
 
-          // Check-in card
-          _CheckInCard(today: today.value, l: l, onChanged: () {
-            ref.invalidate(homeTodayAttProvider);
+          // Check-in card — state machine driven by /attendance/me/today-context.
+          _CheckInCard(context: ctx.value, l: l, onChanged: () {
+            ref.invalidate(homeTodayContextProvider);
           }),
 
           const SizedBox(height: 16),
@@ -121,10 +119,12 @@ class HomeScreen extends ConsumerWidget {
 }
 
 class _CheckInCard extends ConsumerStatefulWidget {
-  final Map<String, dynamic>? today;
+  /// today-context payload from the server. Shape:
+  ///   { state, record, leaves: [{ id, startTime, endTime, scanState, ... }], now }
+  final Map<String, dynamic>? context;
   final L l;
   final VoidCallback onChanged;
-  const _CheckInCard({required this.today, required this.l, required this.onChanged});
+  const _CheckInCard({required this.context, required this.l, required this.onChanged});
 
   @override
   ConsumerState<_CheckInCard> createState() => _CheckInCardState();
@@ -189,32 +189,175 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
     }
   }
 
+  /// Cancel an Approved مغادرة that hasn't been scanned yet.
+  Future<void> _cancelLeave(String id) async {
+    final l = widget.l;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(l.isAr ? 'إلغاء المغادرة' : 'Cancel leave'),
+        content: Text(l.isAr
+            ? 'هل تريد إلغاء طلب المغادرة؟ سيتم إعادة الرصيد المخصوم.'
+            : 'Cancel this مغادرة? The deducted balance will be refunded.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: Text(l.isAr ? 'تراجع' : 'Back')),
+          ElevatedButton(onPressed: () => Navigator.of(c).pop(true), child: Text(l.isAr ? 'نعم' : 'Yes')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(earlyLeaveRepoProvider).cancel(id);
+      widget.onChanged();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(l.isAr ? 'تم إلغاء المغادرة' : 'Leave cancelled'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e.toString().replaceAll('Exception: ', '')),
+      ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = widget.l;
-    final today = widget.today;
-    final hasIn = today?['checkInAt'] != null;
-    final hasOut = today?['checkOutAt'] != null;
+    final ctx = widget.context;
 
-    // Multi-segment: latest segment closed (hasOut) → allow a NEW check-in.
-    // Latest segment open (hasIn, no out) → next action is check-out.
-    final isOpen = hasIn && !hasOut;
+    // Phase 15: server-driven state machine. Fall back to NotCheckedIn if context
+    // hasn't loaded yet (first paint).
+    final state = (ctx?['state'] as String?) ?? 'NotCheckedIn';
+    final record = (ctx?['record'] as Map?)?.cast<String, dynamic>();
+    final leaves = ((ctx?['leaves'] as List?) ?? const [])
+        .cast<Map<String, dynamic>>()
+        .where((l) => l['status'] == 'Approved' || l['scanState'] == 'ScannedOut')
+        .toList();
+
+    // Decide which leave to surface in the OnLeave / Working banner cases.
+    Map<String, dynamic>? activeLeave;
+    Map<String, dynamic>? upcomingLeave;
+    for (final lv in leaves) {
+      final scan = lv['scanState'] as String?;
+      if (scan == 'ScannedOut') { activeLeave = lv; break; }
+    }
+    if (state == 'Working' && activeLeave == null) {
+      // Pick the next NotScanned approved leave today (any time).
+      for (final lv in leaves) {
+        if (lv['scanState'] == 'NotScanned') { upcomingLeave = lv; break; }
+      }
+    }
+
+    // Render four distinct cards based on state.
+    return _StateCard(
+      state: state,
+      l: l,
+      record: record,
+      activeLeave: activeLeave,
+      upcomingLeave: upcomingLeave,
+      onScan: _scanQr,
+      onCancelLeave: _cancelLeave,
+    );
+  }
+
+  /// Inner helper: format ISO timestamp as HH:mm in local time. Used by the
+  /// QR-scan toast routing earlier in the class.
+  String _fmt(String iso) {
+    final d = DateTime.parse(iso).toLocal();
+    return DateFormat('HH:mm').format(d);
+  }
+}
+
+/// Top-level format helper — used by both _StateCard and the snackbar
+/// switch above. Identical formatter; lives at file scope so the stateless
+/// presentational card can reach it.
+String _t(String iso) {
+  final d = DateTime.parse(iso).toLocal();
+  return DateFormat('HH:mm').format(d);
+}
+
+/// Pure-presentational card. Branches on state name; keeps colors + CTAs distinct
+/// so the user can tell at a glance whether they're at work, on leave, etc.
+class _StateCard extends StatelessWidget {
+  final String state;
+  final L l;
+  final Map<String, dynamic>? record;
+  final Map<String, dynamic>? activeLeave;
+  final Map<String, dynamic>? upcomingLeave;
+  final VoidCallback onScan;
+  final Future<void> Function(String id) onCancelLeave;
+  const _StateCard({
+    required this.state,
+    required this.l,
+    required this.record,
+    required this.activeLeave,
+    required this.upcomingLeave,
+    required this.onScan,
+    required this.onCancelLeave,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isOnLeave = state == 'OnLeave';
+    final isDone = state == 'Done';
+
+    // Color scheme per state — orange for actionable, blue for informational, green for done.
+    final gradient = isDone
+        ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xFF2E7D32), Color(0xFF1B5E20)])
+        : isOnLeave
+            ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [T.pulseBlue, T.pulseBlueDeep])
+            : const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [T.pulseBlue, T.pulseBlueDeep]);
+
+    final IconData headIcon = isOnLeave
+        ? Icons.coffee
+        : isDone
+            ? Icons.check_circle
+            : Icons.access_time;
+
     String headline;
     String? subline;
-    if (isOpen) {
-      headline = l.tapToCheckOut;
-      subline = l.checkedInAt(_fmt(today!['checkInAt']));
-    } else if (hasOut) {
-      headline = l.tapToCheckIn;
-      subline = l.checkedOutAt(_fmt(today!['checkOutAt']));
-    } else {
-      headline = l.tapToCheckIn;
-      subline = null;
+    String? cta;
+    switch (state) {
+      case 'NotCheckedIn':
+        headline = l.tapToCheckIn;
+        subline = null;
+        cta = l.tapToCheckIn;
+        break;
+      case 'Working':
+        headline = l.tapToCheckOut;
+        final iso = record?['checkInAt'] as String?;
+        subline = iso != null ? l.checkedInAt(_t(iso)) : null;
+        cta = l.tapToCheckOut;
+        break;
+      case 'OnLeave':
+        final end = activeLeave?['endTime'] as String?;
+        headline = l.isAr
+            ? 'في مغادرة حتى ${end ?? ''}'
+            : 'On leave until ${end ?? ''}';
+        subline = l.isAr ? 'امسح الـ QR عند العودة' : 'Scan QR when you return';
+        cta = l.isAr ? 'مسح للعودة' : 'Scan to return';
+        break;
+      case 'Done':
+        final inIso = record?['checkInAt'] as String?;
+        final outIso = record?['checkOutAt'] as String?;
+        headline = l.isAr ? 'تم إنهاء اليوم' : 'Day complete';
+        subline = (inIso != null && outIso != null)
+            ? '${_t(inIso)} → ${_t(outIso)}'
+            : null;
+        cta = null;   // No action when done
+        break;
+      default:
+        headline = l.tapToCheckIn;
+        cta = l.tapToCheckIn;
     }
 
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [T.pulseBlue, T.pulseBlueDeep]),
+        gradient: gradient,
         borderRadius: BorderRadius.circular(T.rCard),
         boxShadow: T.sh3,
       ),
@@ -227,7 +370,7 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
               Container(
                 width: 40, height: 40,
                 decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.access_time, color: Colors.white),
+                child: Icon(headIcon, color: Colors.white),
               ),
               const SizedBox(width: 12),
               Expanded(child: Text(headline, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18))),
@@ -237,33 +380,58 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
             const SizedBox(height: 6),
             Text(subline, style: const TextStyle(color: Colors.white70, fontSize: 13)),
           ],
-          const SizedBox(height: 18),
 
-          // Sole check-in/out path — opens the QR scanner. The kiosk QR + the
-          // employee's GPS together prove physical presence; both are validated
-          // server-side before a segment is opened/closed.
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _scanQr,
-              icon: const Icon(Icons.qr_code_scanner),
-              label: Text(isOpen ? l.tapToCheckOut : l.tapToCheckIn),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: T.pulseOrange,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
-                padding: const EdgeInsets.symmetric(vertical: 14),
+          // Working state with an upcoming leave → small banner.
+          if (upcomingLeave != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(children: [
+                const Icon(Icons.event_available, color: Colors.white70, size: 16),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l.isAr
+                        ? 'مغادرة قادمة ${upcomingLeave!['startTime']} → ${upcomingLeave!['endTime']}'
+                        : 'Upcoming مغادرة ${upcomingLeave!['startTime']} → ${upcomingLeave!['endTime']}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => onCancelLeave(upcomingLeave!['id'] as String),
+                  child: Text(
+                    l.isAr ? 'إلغاء' : 'Cancel',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ]),
+            ),
+          ],
+
+          if (cta != null) ...[
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: onScan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: Text(cta),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: T.pulseOrange,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(T.rBtn)),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
-  }
-
-  String _fmt(String iso) {
-    final d = DateTime.parse(iso).toLocal();
-    return DateFormat('HH:mm').format(d);
   }
 }
 
