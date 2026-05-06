@@ -8,9 +8,9 @@ import { PageHeader } from '../../../components/ui/PageHeader'
 import { Avatar } from '../../../components/ui/Avatar'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { Modal } from '../../../components/ui/Modal'
-import { attendanceService, type AttendanceRecord, type AttendanceCredit } from '../../../services/attendance'
+import { attendanceService, type AttendanceRecord, type AttendanceCredit, type AttendanceLeavePunch } from '../../../services/attendance'
 import { employeeService, type ApiEmployee } from '../../../services/employees'
-import { leavesService } from '../../../services/leaves'
+import { leavesService, earlyLeavesService } from '../../../services/leaves'
 import { useUiStore } from '../../../store/uiStore'
 
 type Tab = 'all' | 'late' | 'onLeave'
@@ -816,6 +816,7 @@ export function AttendanceLogsPage() {
                           date={date}
                           isAr={!!isAr}
                           t={t}
+                          onChanged={() => qc.invalidateQueries({ queryKey: ['attendance-page'] })}
                         />
                       </td>
                     </tr>
@@ -1344,12 +1345,14 @@ function DetailsPanel({
   date,
   isAr,
   t,
+  onChanged,
 }: {
   row: EmpRow
   granularity: Granularity
   date: string
   isAr: boolean
   t: TFn
+  onChanged: () => void
 }) {
   // Group raw segments by date, sorted by checkInAt within each date.
   const segsByDate = useMemo(() => {
@@ -1366,8 +1369,7 @@ function DetailsPanel({
 
   if (granularity === 'daily') {
     const segs = segsByDate.get(date) ?? []
-    const credits = row.credits.filter(c => c.date === date)
-    if (segs.length === 0 && credits.length === 0) {
+    if (segs.length === 0) {
       return (
         <div className="bg-white rounded-lg border border-outline-variant/30 p-5">
           <p className="text-body-sm text-on-surface-variant">{t('attendance.details.noSegments')}</p>
@@ -1379,9 +1381,9 @@ function DetailsPanel({
         name={row.employee.displayName}
         date={date}
         segs={segs}
-        credits={credits}
         isAr={isAr}
         t={t}
+        onChanged={onChanged}
       />
     )
   }
@@ -1409,31 +1411,28 @@ function DetailsPanel({
   )
 }
 
-// ─── Daily mode: KPI strip + 2-column grid (segments+gaps+credits | math) ───
+// ─── Daily mode: Phase 15 day envelope + leaves table + math ledger ───
+//
+// Data shape comes from the server: one AttendanceRecord per day with an
+// embedded leaves[] array (each leave carries Actual Out/In timestamps + GPS
+// in-range flags). No more segments, no more gap math.
 function DailyDetails({
-  name, date, segs, credits, isAr, t,
+  name, date, segs, isAr, t, onChanged,
 }: {
   name: string
   date: string
-  segs: AttendanceRecord[]
-  credits: AttendanceCredit[]
+  segs: AttendanceRecord[]      // length 0 or 1 in Phase 15
   isAr: boolean
   t: TFn
+  onChanged: () => void          // refetch after Cancel / MarkTaken
 }) {
-  const firstSeg = segs[0]
-  const lastSeg = segs[segs.length - 1]
-  const isOpen = lastSeg && !lastSeg.checkOutAt
-  const gaps = computeGaps(segs)
-  const lateMin = Math.max(0, firstSeg?.lateMinutes ?? 0)
-  const earlyMin = isOpen ? 0 : Math.max(0, -(lastSeg?.checkOutLateMinutes ?? 0))
-  const gapMin = gaps.reduce((s, g) => s + g.minutes, 0)
-  const totalCredit = credits.reduce((s, c) => s + c.minutes, 0)
-  // Credit covers gaps first (the user's natural expectation: "leave covers
-  // the leave window"). Anything left over offsets late/early minutes.
-  const { allocated: allocatedGaps, creditUsedByGaps, creditRemaining } = allocateCreditsToGaps(gaps, totalCredit)
-  const uncoveredGap = allocatedGaps.reduce((s, g) => s + g.uncoveredMinutes, 0)
-  const rawMissing = lateMin + earlyMin + gapMin
-  const effective = Math.max(0, rawMissing - totalCredit)
+  const record = segs[0]
+  const leaves = (record?.leaves ?? []).filter(l => l.status !== 'Rejected')
+
+  const lateMin = record?.lateMinutes ?? 0
+  const earlyMin = record?.earlyMinutes ?? 0
+  const overrunMin = record?.leaveOverrunMinutes ?? 0
+  const effective = record?.effectiveMissing ?? 0
 
   const dateLabel = new Date(date).toLocaleDateString(isAr ? 'ar' : 'en', {
     weekday: 'long', month: 'short', day: 'numeric', year: 'numeric',
@@ -1447,44 +1446,34 @@ function DailyDetails({
         <p className="text-label-sm text-on-surface-variant mt-0.5">{dateLabel}</p>
       </div>
 
-      {/* KPI strip */}
+      {/* KPI strip — late + early + leaveOverrun + effective. */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-surface-container-low/20">
-        <KpiChip label={t('attendance.details.kpi.segments')} value={segs.length} />
-        <KpiChip label={t('attendance.details.kpi.gap')} value={gapMin} unit={t('attendance.adj.minutes')} tone={gapMin > 0 ? 'warning' : 'muted'} />
-        <KpiChip label={t('attendance.details.kpi.credits')} value={totalCredit} unit={t('attendance.adj.minutes')} tone={totalCredit > 0 ? 'success' : 'muted'} />
-        <KpiChip label={t('attendance.details.kpi.missing')} value={effective} unit={t('attendance.adj.minutes')} tone={effective > 5 ? 'error' : effective > 0 ? 'warning' : 'success'} />
+        <KpiChip label={t('attendance.details.calc.late')} value={lateMin} unit={t('attendance.adj.minutes')} tone={lateMin > 0 ? 'warning' : 'muted'} />
+        <KpiChip label={t('attendance.details.calc.early')} value={earlyMin} unit={t('attendance.adj.minutes')} tone={earlyMin > 0 ? 'warning' : 'muted'} />
+        <KpiChip label={t('attendance.details.kpi.leaveOverrun')} value={overrunMin} unit={t('attendance.adj.minutes')} tone={overrunMin > 0 ? 'warning' : 'muted'} />
+        <KpiChip label={t('attendance.details.calc.missing')} value={effective} unit={t('attendance.adj.minutes')} tone={effective > 5 ? 'error' : effective > 0 ? 'warning' : 'success'} />
       </div>
 
       {/* 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-0">
-        {/* LEFT — segments + gaps + credits */}
+        {/* LEFT — day envelope + leaves */}
         <div className="p-5 space-y-5 lg:border-e border-outline-variant/30">
-          <Section title={t('attendance.details.section.segments')} hint={t('attendance.details.hint.segments')}>
-            <SegmentsTable segs={segs} t={t} />
+          <Section title={t('attendance.details.section.envelope')} hint={t('attendance.details.hint.envelope')}>
+            <DayEnvelopeStrip record={record} isAr={isAr} t={t} />
           </Section>
 
-          {gaps.length > 0 && (
-            <Section title={t('attendance.details.section.gaps')} hint={t('attendance.details.hint.gapsCovered')}>
-              <GapsTable gaps={allocatedGaps} segs={segs} t={t} />
-            </Section>
-          )}
-
-          <Section title={t('attendance.details.section.credits')} hint={t('attendance.details.hint.credits')}>
-            <CreditsTable credits={credits} t={t} />
+          <Section title={t('attendance.details.section.leaves', { count: leaves.length })} hint={t('attendance.details.hint.leaves')}>
+            <LeavesTable leaves={leaves} t={t} onChanged={onChanged} />
           </Section>
         </div>
 
         {/* RIGHT — math ledger */}
         <div className="p-5 lg:bg-surface-container-low/20">
-          <Section title={t('attendance.details.section.math')} hint={t('attendance.details.hint.math')}>
+          <Section title={t('attendance.details.section.math')} hint={t('attendance.details.hint.mathV15')}>
             <MathLedger
               late={lateMin}
               early={earlyMin}
-              gap={gapMin}
-              gapCovered={creditUsedByGaps}
-              gapUncovered={uncoveredGap}
-              credit={totalCredit}
-              creditRemaining={creditRemaining}
+              overrun={overrunMin}
               effective={effective}
               effectiveColor={effective > 5 ? 'error' : effective > 0 ? 'warning' : 'success'}
               effectiveLabel={t('attendance.details.calc.missing')}
@@ -1494,6 +1483,160 @@ function DailyDetails({
         </div>
       </div>
     </div>
+  )
+}
+
+// ─── Day envelope: WorkStart -- CheckIn -- [leave chips] -- CheckOut -- WorkEnd ───
+function DayEnvelopeStrip({ record, isAr, t }: { record?: AttendanceRecord; isAr: boolean; t: TFn }) {
+  if (!record) return <p className="text-label-md text-on-surface-variant">{t('attendance.details.noEnvelope')}</p>
+  const isOpen = !record.checkOutAt
+  return (
+    <div className="border border-outline-variant/30 rounded-md p-4 bg-white" dir={isAr ? 'rtl' : 'ltr'}>
+      <div className="flex items-center gap-3 flex-wrap">
+        <Pill label={t('attendance.details.col.checkIn')} value={fmtTime(record.checkInAt)} ok={record.isWithinGeo} t={t} />
+        <span className="text-on-surface-variant" aria-hidden>—</span>
+        <Pill
+          label={t('attendance.details.col.checkOut')}
+          value={isOpen ? '…' : fmtTime(record.checkOutAt)}
+          ok={isOpen ? null : (record.isCheckOutWithinGeo ?? null)}
+          t={t}
+        />
+      </div>
+      {isOpen && (
+        <p className="mt-3 text-label-sm text-on-surface-variant">
+          {t('attendance.details.envelopeOpen')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Pill({ label, value, ok, t }: { label: string; value: string; ok: boolean | null; t: TFn }) {
+  // ok === null means we don't have a geofence reading yet (open day, manual mark).
+  const tone = ok === true
+    ? 'bg-success/5 border-success/30 text-success'
+    : ok === false
+      ? 'bg-error/5 border-error/30 text-error'
+      : 'bg-surface-container-low border-outline-variant/30 text-on-surface'
+  return (
+    <div className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 ${tone}`}>
+      <span className="text-label-sm opacity-75">{label}</span>
+      <span className="numeric font-semibold" dir="ltr">{value}</span>
+      {ok === true && <span className="material-symbols-outlined text-base">check_circle</span>}
+      {ok === false && <span className="material-symbols-outlined text-base">location_off</span>}
+    </div>
+  )
+}
+
+// ─── Leaves table: per-leave bookend rows with Mark-Taken / Cancel actions ───
+function LeavesTable({
+  leaves, t, onChanged,
+}: {
+  leaves: AttendanceLeavePunch[]
+  t: TFn
+  onChanged: () => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+
+  if (leaves.length === 0) {
+    return <p className="text-label-md text-on-surface-variant">{t('attendance.details.noLeaves')}</p>
+  }
+
+  const onCancel = async (id: string) => {
+    setBusy(id)
+    try { await earlyLeavesService.cancel(id); onChanged() }
+    catch (e: unknown) { /* swallow — caller refreshes either way */ }
+    finally { setBusy(null) }
+  }
+  const onMarkTaken = async (id: string) => {
+    setBusy(id)
+    try { await earlyLeavesService.markTaken(id); onChanged() }
+    catch (e: unknown) { /* same */ }
+    finally { setBusy(null) }
+  }
+
+  return (
+    <table className="w-full text-label-md border border-outline-variant/30 rounded-md overflow-hidden">
+      <thead className="bg-surface-container-low/40">
+        <tr className="text-on-surface-variant">
+          <th className="text-center px-2 py-2 font-semibold">{t('attendance.details.col.planned')}</th>
+          <th className="text-center px-2 py-2 font-semibold">{t('attendance.details.col.actualOut')}</th>
+          <th className="text-center px-2 py-2 font-semibold">{t('attendance.details.col.actualIn')}</th>
+          <th className="text-center px-2 py-2 font-semibold">{t('attendance.details.col.kindStatus')}</th>
+          <th className="text-center px-2 py-2 font-semibold">{t('attendance.details.col.actions')}</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-outline-variant/20">
+        {leaves.map(l => {
+          const noActuals = l.actualOutAt == null && l.actualInAt == null
+          const canCancel  = l.status === 'Approved' && noActuals
+          const canMark    = l.status === 'Approved' && noActuals
+          const isCancelled = l.status === 'Cancelled'
+          return (
+            <tr key={l.id} className={isCancelled ? 'opacity-60' : ''}>
+              <td className="px-2 py-2 text-center numeric text-on-surface" dir="ltr">
+                {l.startTime} → {l.endTime} <span className="text-label-sm text-on-surface-variant">({l.minutes}m)</span>
+              </td>
+              <td className="px-2 py-2 text-center" dir="ltr">
+                <ScanCell iso={l.actualOutAt ?? null} ok={l.actualOutInRange ?? null} t={t} />
+              </td>
+              <td className="px-2 py-2 text-center" dir="ltr">
+                <ScanCell iso={l.actualInAt ?? null} ok={l.actualInInRange ?? null} t={t} />
+              </td>
+              <td className="px-2 py-2 text-center">
+                <span className={`inline-block px-2 py-0.5 rounded-full text-label-sm font-medium ${
+                  l.status === 'Approved'   ? 'bg-success/10 text-success' :
+                  l.status === 'Cancelled'  ? 'bg-on-surface-variant/10 text-on-surface-variant' :
+                                              'bg-warning/10 text-warning'
+                }`}>
+                  {t(`attendance.details.kindStatus.${l.kind}.${l.status}`, {
+                    defaultValue: `${l.kind} · ${l.status}`,
+                  })}
+                </span>
+              </td>
+              <td className="px-2 py-2 text-center whitespace-nowrap">
+                {canMark && (
+                  <button
+                    onClick={() => onMarkTaken(l.id)}
+                    disabled={busy === l.id}
+                    className="px-2 py-1 rounded-md text-label-sm bg-success/10 text-success hover:bg-success/20 disabled:opacity-50 mx-1"
+                    title={t('attendance.details.action.markTakenTooltip')}
+                  >
+                    {t('attendance.details.action.markTaken')}
+                  </button>
+                )}
+                {canCancel && (
+                  <button
+                    onClick={() => onCancel(l.id)}
+                    disabled={busy === l.id}
+                    className="px-2 py-1 rounded-md text-label-sm bg-error/10 text-error hover:bg-error/20 disabled:opacity-50 mx-1"
+                    title={t('attendance.details.action.cancelTooltip')}
+                  >
+                    {t('attendance.details.action.cancel')}
+                  </button>
+                )}
+                {!canMark && !canCancel && <span className="text-on-surface-variant">—</span>}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+function ScanCell({ iso, ok, t }: { iso: string | null; ok: boolean | null; t: TFn }) {
+  if (!iso) return <span className="text-on-surface-variant">—</span>
+  const tone = ok === true ? 'text-success' : ok === false ? 'text-error' : 'text-on-surface'
+  const icon = ok === true ? 'check_circle' : ok === false ? 'location_off' : 'edit'
+  const tip = ok === true ? t('attendance.details.scanned')
+            : ok === false ? t('attendance.details.outOfRange')
+            : t('attendance.details.manual')
+  return (
+    <span className={`inline-flex items-center gap-1.5 numeric ${tone}`} title={tip}>
+      <span className="material-symbols-outlined text-base">{icon}</span>
+      {fmtTime(iso)}
+    </span>
   )
 }
 
@@ -1793,53 +1936,42 @@ function CreditsTable({ credits, t }: { credits: AttendanceCredit[]; t: TFn }) {
 }
 
 function MathLedger({
-  late, early, gap, gapCovered, gapUncovered, credit, creditRemaining, effective, effectiveColor, effectiveLabel, t,
+  late, early, overrun, effective, effectiveColor, effectiveLabel, t,
+  // Legacy props kept so MonthlyDetails can keep calling without refactor.
+  gap, credit,
 }: {
   late: number
   early: number
-  gap: number
-  gapCovered?: number     // credit minutes already absorbed by gaps
-  gapUncovered?: number   // gap minutes still missing after credit allocation
-  credit: number
-  creditRemaining?: number   // credit left after covering gaps (offsets late/early)
+  overrun?: number          // Phase 15: leave-overrun (mid-day late returns past tolerance)
+  gap?: number              // legacy (monthly view): mid-day gap
+  credit?: number           // legacy (monthly view): total credit subtracted
   effective: number
   effectiveColor: 'success' | 'warning' | 'error'
   effectiveLabel: string
   t: TFn
 }) {
-  const raw = late + early + gap
-  // When the caller supplies allocation info we render the more honest split
-  // (gap shown alongside its covered/uncovered breakdown). Otherwise fall
-  // back to the simple "Raw − Credit = Effective" form for the monthly totals.
-  const hasAllocation = gapCovered !== undefined && gapUncovered !== undefined && creditRemaining !== undefined
+  const isV15 = overrun !== undefined
+  const raw = isV15 ? late + early + (overrun ?? 0) : late + early + (gap ?? 0)
   return (
     <div className="bg-white rounded-md border border-outline-variant/30 p-3 text-label-md">
       <CalcRow label={t('attendance.details.calc.late')} value={late} hint={t('attendance.details.hint.late')} t={t} />
       <CalcRow label={t('attendance.details.calc.early')} value={early} hint={t('attendance.details.hint.early')} t={t} />
-      {hasAllocation ? (
-        <>
-          <CalcRow
-            label={t('attendance.details.calc.gap')}
-            value={gap}
-            hint={gap > 0 ? t('attendance.details.calc.gapBreakdown', { covered: gapCovered, uncovered: gapUncovered }) : t('attendance.details.hint.gap')}
-            t={t}
-          />
-        </>
+      {isV15 ? (
+        <CalcRow label={t('attendance.details.calc.overrun')} value={overrun ?? 0} hint={t('attendance.details.hint.overrun')} t={t} />
       ) : (
-        <CalcRow label={t('attendance.details.calc.gap')} value={gap} hint={t('attendance.details.hint.gap')} t={t} />
+        <CalcRow label={t('attendance.details.calc.gap')} value={gap ?? 0} hint={t('attendance.details.hint.gap')} t={t} />
       )}
       <div className="border-t border-outline-variant/30 my-2" />
-      <CalcRow label={t('attendance.details.calc.raw')} value={raw} bold t={t} />
-      <CalcRow
-        label={t('attendance.details.calc.credit')}
-        value={-credit}
-        hint={hasAllocation
-          ? t('attendance.details.calc.creditBreakdown', { gap: gapCovered, other: creditRemaining })
-          : t('attendance.details.hint.credit')}
-        t={t}
-      />
-      <div className="border-t border-outline-variant/30 my-2" />
-      <CalcRow label={effectiveLabel} value={effective} bold color={effectiveColor} t={t} />
+      {isV15 ? (
+        <CalcRow label={effectiveLabel} value={effective} bold color={effectiveColor} t={t} />
+      ) : (
+        <>
+          <CalcRow label={t('attendance.details.calc.raw')} value={raw} bold t={t} />
+          <CalcRow label={t('attendance.details.calc.credit')} value={-(credit ?? 0)} hint={t('attendance.details.hint.credit')} t={t} />
+          <div className="border-t border-outline-variant/30 my-2" />
+          <CalcRow label={effectiveLabel} value={effective} bold color={effectiveColor} t={t} />
+        </>
+      )}
     </div>
   )
 }
