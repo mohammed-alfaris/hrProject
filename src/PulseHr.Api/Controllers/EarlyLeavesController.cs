@@ -176,6 +176,12 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
             x.ActualInAt,
             x.ActualOutInRange,
             x.ActualInInRange,
+            // True when the leave's EndTime equals the employee's WorkEnd —
+            // i.e., a boundary leave that closes the day. The client uses this
+            // to render leave.EndTime as the implicit "return" when no return
+            // scan happened (CheckOutAndLeaveOut never produces an ActualInAt).
+            isEveningBoundary = x.Employee.Department?.WorkEndTime != null
+                             && x.EndTime == x.Employee.Department.WorkEndTime,
         }));
     }
 

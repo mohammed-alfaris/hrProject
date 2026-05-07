@@ -80,6 +80,10 @@ export interface EarlyLeaveRow {
   actualInAt?: string | null
   actualOutInRange?: boolean | null
   actualInInRange?: boolean | null
+  /** True when leave.endTime == employee's WorkEnd — i.e., a boundary leave that
+   *  closes the day. UI renders endTime as the implicit "return" when no return
+   *  scan happened. */
+  isEveningBoundary?: boolean
 }
 
 export const earlyLeavesService = {

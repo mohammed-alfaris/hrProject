@@ -188,6 +188,14 @@ function DailyTable({ rows, isAr, t }: { rows: EarlyLeaveRow[]; isAr: boolean; t
   const fmtTs = (iso?: string | null) => iso
     ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
     : '—'
+  // For boundary leaves the day closes via CheckOutAndLeaveOut — there's no
+  // return scan, so ActualInAt stays null. Show leave.endTime (= WorkEnd) as
+  // the implicit return. Italic styling indicates it's not a real scan.
+  const renderReturn = (r: EarlyLeaveRow) => {
+    if (r.actualInAt) return <span dir="ltr">{fmtTs(r.actualInAt)}</span>
+    if (r.isEveningBoundary) return <span className="italic text-on-surface-variant" dir="ltr">{fmt(r.endTime)}</span>
+    return <span>—</span>
+  }
 
   return (
     <div className="bg-white rounded-xl border border-outline-variant/30 overflow-x-auto">
@@ -220,7 +228,7 @@ function DailyTable({ rows, isAr, t }: { rows: EarlyLeaveRow[]; isAr: boolean; t
               <td className="px-4 py-3 text-center numeric text-on-surface" dir="ltr">{fmt(r.startTime)} → {fmt(r.endTime)}</td>
               <td className="px-4 py-3 text-center numeric font-semibold">{r.minutes}</td>
               <td className="px-4 py-3 text-center numeric text-on-surface-variant" dir="ltr">{fmtTs(r.actualOutAt)}</td>
-              <td className="px-4 py-3 text-center numeric text-on-surface-variant" dir="ltr">{fmtTs(r.actualInAt)}</td>
+              <td className="px-4 py-3 text-center numeric text-on-surface-variant">{renderReturn(r)}</td>
               <td className="px-4 py-3 text-center">
                 <span className="text-label-sm text-on-surface-variant">
                   {t(`attendance.details.kindLabel.${r.kind}`, { defaultValue: r.kind })}
