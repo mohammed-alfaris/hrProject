@@ -296,6 +296,7 @@ class _EarlyRow extends ConsumerWidget {
     switch (status) {
       case 'Approved':       kind = PillKind.present; text = l.earlyLeaveStatusApproved; break;
       case 'Rejected':       kind = PillKind.exceeded; text = l.earlyLeaveStatusRejected; break;
+      case 'Cancelled':      kind = PillKind.absent; text = l.earlyLeaveStatusCancelled; break;
       case 'PendingHr':      kind = PillKind.late; text = l.earlyLeaveStatusPendingHr; break;
       default:               kind = PillKind.withinGrace; text = l.earlyLeaveStatusPendingManager;
     }

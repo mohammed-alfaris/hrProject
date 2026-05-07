@@ -384,7 +384,8 @@
       "PendingManager": "بانتظار المدير",
       "PendingHr": "بانتظار الموارد البشرية",
       "Approved": "موافق عليه",
-      "Rejected": "مرفوض"
+      "Rejected": "مرفوض",
+      "Cancelled": "ملغاة"
     }
   },
   "attendance": {
@@ -517,6 +518,10 @@
         "leave": "مغادرة شخصية (خصم من الرصيد)",
         "work": "مغادرة عمل (بدون خصم)",
         "salary": "خصم من الراتب"
+      },
+      "kindLabel": {
+        "Personal": "شخصية",
+        "Work": "عمل"
       },
       "gapCovered": "مغطاة",
       "gapNotCovered": "غير مغطاة",

@@ -627,6 +627,7 @@ export function EmployeeProfilePage() {
                           const statusCls =
                             er.status === 'Approved' ? 'bg-success/10 text-success'
                             : er.status === 'Rejected' ? 'bg-error/10 text-error'
+                            : er.status === 'Cancelled' ? 'bg-on-surface-variant/10 text-on-surface-variant'
                             : er.status === 'PendingHr' ? 'bg-warning/10 text-warning'
                             : 'bg-primary/10 text-primary'
                           return (

@@ -384,7 +384,8 @@
       "PendingManager": "Pending Manager",
       "PendingHr": "Pending HR",
       "Approved": "Approved",
-      "Rejected": "Rejected"
+      "Rejected": "Rejected",
+      "Cancelled": "Cancelled"
     }
   },
   "attendance": {
@@ -545,6 +546,10 @@
         "leave": "Personal مغادرة (annual debited)",
         "work": "Work مغادرة (no debit)",
         "salary": "Salary deduction"
+      },
+      "kindLabel": {
+        "Personal": "Personal",
+        "Work": "Work"
       },
       "gapCovered": "Covered",
       "gapNotCovered": "Not covered",

@@ -98,6 +98,7 @@ class L {
   String get earlyLeaveStatusPendingHr => isAr ? 'بانتظار الموارد البشرية' : 'Pending HR';
   String get earlyLeaveStatusApproved => isAr ? 'موافق عليها' : 'Approved';
   String get earlyLeaveStatusRejected => isAr ? 'مرفوضة' : 'Rejected';
+  String get earlyLeaveStatusCancelled => isAr ? 'ملغاة' : 'Cancelled';
   String get earlyLeaveDeductsAnnual => isAr
       ? 'تُخصم الدقائق من رصيد الإجازة السنوية بعد الموافقة'
       : 'Approved minutes will be deducted from annual leave';

@@ -1589,9 +1589,9 @@ function LeavesTable({
                   l.status === 'Cancelled'  ? 'bg-on-surface-variant/10 text-on-surface-variant' :
                                               'bg-warning/10 text-warning'
                 }`}>
-                  {t(`attendance.details.kindStatus.${l.kind}.${l.status}`, {
-                    defaultValue: `${l.kind} · ${l.status}`,
-                  })}
+                  {t(`attendance.details.kindLabel.${l.kind}`, { defaultValue: l.kind })}
+                  {' · '}
+                  {t(`leave.statuses.${l.status}`, { defaultValue: l.status })}
                 </span>
               </td>
               <td className="px-2 py-2 text-center whitespace-nowrap">
