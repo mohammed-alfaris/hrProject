@@ -422,4 +422,37 @@ public class AttendanceClassifierTests : IDisposable
         var afterClose = await Scan(17, 30);
         Assert.Equal("AlreadyCheckedOut", afterClose.Error);
     }
+
+    // ─── Regression: evening boundary leave scanned past the 5-min window ────
+    // Bug from prod: leave 15:00–17:00 (covers WorkEnd 17:00). User scanned at
+    // 15:08 to start the leave. Old classifier returned "OnFullDayLeave"; the
+    // exemption now lets it fire CHECK_OUT_AND_LEAVE_OUT regardless of how late
+    // the scan is, as long as it's still inside the leave's window.
+
+    [Fact]
+    public async Task EveningBoundaryLeave_ScannedLate_FiresCheckOutAndLeaveOut()
+    {
+        await SeedApprovedLeaveAsync(new TimeOnly(15, 0), new TimeOnly(17, 0));
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn, (await Scan(9, 0)).Outcome);
+
+        // 8 minutes past leave.StartTime — outside the standard ±5-min window.
+        var lateBoundaryScan = await Scan(15, 8);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOutAndLeaveOut, lateBoundaryScan.Outcome);
+        Assert.NotNull(lateBoundaryScan.Leave);
+        Assert.NotNull(lateBoundaryScan.Leave!.ActualOutAt);
+        Assert.NotNull(lateBoundaryScan.Record);
+        Assert.NotNull(lateBoundaryScan.Record!.CheckOutAt);
+
+        // Even much later inside the leave window should still be accepted.
+        var record = await _db.AttendanceRecords.FirstAsync();
+        record.CheckOutAt = null;       // reset for the second probe
+        record.IsCheckOutWithinGeo = null;
+        var leave = await _db.EarlyLeaveRequests.FirstAsync();
+        leave.ActualOutAt = null;
+        leave.ActualOutInRange = null;
+        await _db.SaveChangesAsync();
+
+        var muchLater = await Scan(16, 30);
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOutAndLeaveOut, muchLater.Outcome);
+    }
 }

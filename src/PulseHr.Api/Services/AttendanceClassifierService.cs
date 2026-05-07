@@ -101,19 +101,23 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
             .ToListAsync();
 
         // ─── 0. Reject if a leave currently covers `now` AND no other branch can claim it.
-        // This catches "employee never scanned for an approved full-day leave and is trying to scan
-        // mid-window." We must NOT reject scans that fall inside a normal LEAVE_OUT window
-        // (StartTime ± LATE_OUT_WINDOW_MIN) or LEAVE_RETURN window (EndTime ± RETURN_TOLERANCE_MIN),
-        // and must NOT reject the morning-leave end scan that opens the day.
+        // Catches "employee never scanned for an approved full-day leave and is trying to scan
+        // mid-window." The exemptions, in order:
+        //   a) Scan inside the LEAVE_OUT window (StartTime ± LATE_OUT_WINDOW_MIN)
+        //   b) Scan inside the LEAVE_RETURN window (EndTime ± RETURN_TOLERANCE_MIN)
+        //   c) Morning boundary leave (covers WorkStart) — § 3 turns it into CHECK_IN_AND_LEAVE_RETURN
+        //   d) Evening boundary leave (covers WorkEnd) — § 4 turns it into CHECK_OUT_AND_LEAVE_OUT
+        // Without (d) the user gets a misleading "OnFullDayLeave" when scanning more than 5 min
+        // after the start of an approved 15:00–17:00 leave.
         var covering = leaves.FirstOrDefault(l => l.StartTime <= nowJordan && nowJordan < l.EndTime);
         if (covering is not null
             && AbsMinutes(nowJordan, covering.EndTime) > RETURN_TOLERANCE_MIN
             && AbsMinutes(nowJordan, covering.StartTime) > LATE_OUT_WINDOW_MIN
             && covering.ActualOutAt is null && covering.ActualInAt is null)
         {
-            // Even after the boundary checks above, give the morning-leave-cover path one more pass.
             var isMorningCover = workStart is { } ws && covering.StartTime <= ws && ws < covering.EndTime;
-            if (!isMorningCover)
+            var isEveningCover = workEnd is { } we && covering.StartTime < we && we <= covering.EndTime;
+            if (!isMorningCover && !isEveningCover)
                 return new ScanResult(Outcome.RejectOnFullDayLeave, record, covering, null, null, "OnFullDayLeave");
         }
 
@@ -145,10 +149,22 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         }
 
         // ─── 4. Day open — is an upcoming leave matching this scan?
+        // Two cases qualify:
+        //   (a) Scan within ±5 min of the leave's StartTime (normal LEAVE_OUT window).
+        //   (b) An evening boundary leave (covers WorkEnd) where now is anywhere inside
+        //       [StartTime, EndTime). Without (b), employees who arrive at the kiosk past
+        //       the 5-min window for an end-of-day leave used to fall through to the
+        //       TooEarlyToCheckOut reject — now they correctly fire CHECK_OUT_AND_LEAVE_OUT.
         var upcomingLeave = leaves
             .Where(l => l.ActualOutAt is null
-                     && AddMinutes(l.StartTime, -EARLY_OUT_WINDOW_MIN) <= nowJordan
-                     && nowJordan <= AddMinutes(l.StartTime, LATE_OUT_WINDOW_MIN))
+                     && (
+                         (AddMinutes(l.StartTime, -EARLY_OUT_WINDOW_MIN) <= nowJordan
+                          && nowJordan <= AddMinutes(l.StartTime, LATE_OUT_WINDOW_MIN))
+                         ||
+                         (workEnd is { } we
+                          && l.StartTime < we && we <= l.EndTime
+                          && l.StartTime <= nowJordan && nowJordan < l.EndTime)
+                     ))
             .OrderBy(l => l.StartTime)
             .FirstOrDefault();
         if (upcomingLeave is not null)
@@ -157,7 +173,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
                              && workEnd!.Value <= upcomingLeave.EndTime;
             if (coversWorkEnd)
             {
-                return await ApplyCheckOutAndLeaveOutAsync(record, upcomingLeave, utcNow, lat, lng, inRange);
+                return await ApplyCheckOutAndLeaveOutAsync(record!, upcomingLeave, utcNow, lat, lng, inRange);
             }
             return await ApplyLeaveOutAsync(upcomingLeave, utcNow, lat, lng, inRange, record);
         }
