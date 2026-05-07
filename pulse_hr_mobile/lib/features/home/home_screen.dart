@@ -38,7 +38,28 @@ class HomeScreen extends ConsumerWidget {
     final ctx = ref.watch(homeTodayContextProvider);
     final balance = ref.watch(homeBalanceProvider(DateTime.now().year));
 
-    return SingleChildScrollView(
+    // Pull-to-refresh: re-fetch the three home providers. RefreshIndicator
+    // requires a scrollable child whose physics let it report drag-down at the
+    // top → AlwaysScrollable so the indicator works even when the column is
+    // shorter than the viewport.
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(homeMeProvider);
+        ref.invalidate(homeTodayContextProvider);
+        ref.invalidate(homeBalanceProvider(DateTime.now().year));
+        // Wait for the triggered fetches to settle before dismissing the spinner.
+        // Errors are intentionally swallowed — the page's .when() blocks render
+        // the error state when the AsyncValue resolves to error.
+        try {
+          await Future.wait([
+            ref.read(homeMeProvider.future),
+            ref.read(homeTodayContextProvider.future),
+            ref.read(homeBalanceProvider(DateTime.now().year).future),
+          ]);
+        } catch (_) { /* shown by .when error branch */ }
+      },
+      child: SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,6 +127,7 @@ class HomeScreen extends ConsumerWidget {
             error: (_, __) => const SizedBox.shrink(),
           ),
         ],
+      ),
       ),
     );
   }

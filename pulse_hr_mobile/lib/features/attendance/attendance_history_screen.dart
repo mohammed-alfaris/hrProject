@@ -246,13 +246,32 @@ class _DailyTable extends ConsumerWidget {
   final L l;
   const _DailyTable({required this.year, required this.month, required this.l});
 
+  Future<void> _refresh(WidgetRef ref) async {
+    ref.invalidate(attMonthRecords((year: year, month: month)));
+    ref.invalidate(attCredits(year));
+    try {
+      await Future.wait([
+        ref.read(attMonthRecords((year: year, month: month)).future),
+        ref.read(attCredits(year).future),
+      ]);
+    } catch (_) { /* AsyncValue surfaces the error inside .when */ }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recs = ref.watch(attMonthRecords((year: year, month: month)));
     final credits = ref.watch(attCredits(year));
-    return recs.when(
+    return RefreshIndicator(
+      onRefresh: () => _refresh(ref),
+      child: recs.when(
       data: (rawRows) {
-        if (rawRows.isEmpty) return _empty(l);
+        if (rawRows.isEmpty) {
+          // Empty list still needs an AlwaysScrollable so the swipe gesture works.
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [SizedBox(height: 300, child: _empty(l))],
+          );
+        }
         final cMap = <String, int>{};
         for (final c in credits.value ?? []) {
           cMap[c['date']] = (cMap[c['date']] ?? 0) + (c['minutes'] as int);
@@ -261,6 +280,7 @@ class _DailyTable extends ConsumerWidget {
         final rows = _collapseByDate(rawRows);
         rows.sort((a, b) => (b['date'] as String).compareTo(a['date'] as String));
         return ListView.separated(
+          physics: const AlwaysScrollableScrollPhysics(),
           itemCount: rows.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (_, i) {
@@ -329,6 +349,7 @@ class _DailyTable extends ConsumerWidget {
       },
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: T.stRedFg))),
+      ),
     );
   }
 
@@ -356,11 +377,24 @@ class _MonthlyTable extends ConsumerWidget {
   final L l;
   const _MonthlyTable({required this.year, required this.l});
 
+  Future<void> _refresh(WidgetRef ref) async {
+    ref.invalidate(attYearRecords(year));
+    ref.invalidate(attCredits(year));
+    try {
+      await Future.wait([
+        ref.read(attYearRecords(year).future),
+        ref.read(attCredits(year).future),
+      ]);
+    } catch (_) { /* AsyncValue surfaces the error inside .when */ }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recs = ref.watch(attYearRecords(year));
     final credits = ref.watch(attCredits(year));
-    return recs.when(
+    return RefreshIndicator(
+      onRefresh: () => _refresh(ref),
+      child: recs.when(
       data: (rawRows) {
         final cMap = <String, int>{};
         for (final c in credits.value ?? []) {
@@ -379,6 +413,7 @@ class _MonthlyTable extends ConsumerWidget {
           if (eff > _DAILY_GRACE) byMonth[m]['lateDays'] = (byMonth[m]['lateDays'] as int) + 1;
         }
         return ListView.separated(
+          physics: const AlwaysScrollableScrollPhysics(),
           itemCount: 12,
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (_, i) {
@@ -435,6 +470,7 @@ class _MonthlyTable extends ConsumerWidget {
       },
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: T.stRedFg))),
+      ),
     );
   }
 
