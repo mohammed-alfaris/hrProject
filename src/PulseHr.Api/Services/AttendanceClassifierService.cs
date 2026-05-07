@@ -170,7 +170,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
                              && workEnd!.Value <= upcomingLeave.EndTime;
             if (coversWorkEnd)
             {
-                return await ApplyCheckOutAndLeaveOutAsync(record!, upcomingLeave, utcNow, lat, lng, inRange);
+                return await ApplyCheckOutAndLeaveOutAsync(record!, upcomingLeave, utcNow, today, workEnd!.Value, lat, lng, inRange);
             }
             return await ApplyLeaveOutAsync(upcomingLeave, utcNow, nowJordan, lat, lng, inRange, record);
         }
@@ -313,6 +313,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
 
     private async Task<ScanResult> ApplyCheckOutAndLeaveOutAsync(
         AttendanceRecord record, EarlyLeaveRequest leave, DateTimeOffset now,
+        DateOnly today, TimeOnly workEnd,
         double lat, double lng, bool inRange)
     {
         leave.ActualOutAt = now;
@@ -320,7 +321,43 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         leave.ActualOutLng = (decimal)lng;
         leave.ActualOutInRange = inRange;
 
-        record.CheckOutAt = now;
+        // Cap the leave at WorkEnd if it extends past — there's no work after WorkEnd, so
+        // any leave minutes past it are meaningless. Refund the trimmed minutes.
+        if (leave.EndTime > workEnd)
+        {
+            var oldMinutes = leave.Minutes;
+            var newMinutes = SignedMinutes(workEnd, leave.StartTime);
+            if (newMinutes > 0 && newMinutes < oldMinutes)
+            {
+                var refunded = oldMinutes - newMinutes;
+                leave.EndTime = workEnd;
+                leave.Minutes = newMinutes;
+
+                if (leave.Kind == EarlyLeaveKind.Personal)
+                {
+                    var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                        .FirstOrDefaultAsync(b => b.EmployeeId == leave.EmployeeId
+                                               && b.LeaveType!.Code == "ANNUAL"
+                                               && b.Year == leave.Date.Year);
+                    if (bal is not null) bal.UsedHours -= refunded / 60m;
+                }
+
+                var mode = leave.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+                var credit = await db.AttendanceCredits
+                    .Where(c => c.EmployeeId == leave.EmployeeId && c.Date == leave.Date && c.Mode == mode)
+                    .OrderByDescending(c => c.CreatedAt)
+                    .FirstOrDefaultAsync();
+                if (credit is not null) credit.Minutes = newMinutes;
+            }
+        }
+
+        // The user is on leave for the rest of the workday — record CheckOutAt at WorkEnd
+        // (the day's effective end), not at the scan time. Keeps the day's recorded
+        // duration consistent: scan at 16:05 with leave 16:00–17:00 reads as worked
+        // 09:00 → 17:00 with a leave covering 16:00–17:00.
+        var workEndAt = new DateTimeOffset(today.Year, today.Month, today.Day,
+                                            workEnd.Hour, workEnd.Minute, 0, TimeSpan.FromHours(3));
+        record.CheckOutAt = workEndAt;
         record.CheckOutLat = (decimal)lat;
         record.CheckOutLng = (decimal)lng;
         record.IsCheckOutWithinGeo = inRange;
