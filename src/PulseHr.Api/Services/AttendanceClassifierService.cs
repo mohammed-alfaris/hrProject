@@ -133,12 +133,21 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
             return new ScanResult(Outcome.RejectAlreadyClosed, record, null, null, null, "AlreadyCheckedOut");
 
         // ─── 3. First scan of the day.
+        // A morning boundary leave (covers WorkStart) is "open" — there's no scan-out
+        // because the leave begins before any work. Any first scan at or after the
+        // leave's StartTime is the return-from-morning-leave event. Reconciliation
+        // handles the three sub-cases:
+        //   - now < EndTime − tolerance  → silent auto-shrink (early return)
+        //   - now within ±tolerance      → on-time
+        //   - now > EndTime + tolerance  → extension payload (late return)
+        // We only match leaves that haven't already been returned (ActualInAt == null)
+        // so a manually-marked leave doesn't double-fire.
         if (record is null || record.CheckInAt is null)
         {
             var morningLeave = leaves.FirstOrDefault(l =>
-                l.StartTime <= workStart!.Value && workStart!.Value < l.EndTime);
-            if (morningLeave is not null
-                && AbsMinutes(nowJordan, morningLeave.EndTime) <= RETURN_TOLERANCE_MIN)
+                l.StartTime <= workStart!.Value && workStart!.Value < l.EndTime
+                && l.ActualInAt is null);
+            if (morningLeave is not null && morningLeave.StartTime <= nowJordan)
             {
                 return await ApplyCheckInAndLeaveReturnAsync(
                     employee, geofenceBranch, morningLeave, utcNow, nowJordan,

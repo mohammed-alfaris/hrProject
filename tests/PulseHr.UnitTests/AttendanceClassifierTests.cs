@@ -423,6 +423,47 @@ public class AttendanceClassifierTests : IDisposable
         Assert.Equal("AlreadyCheckedOut", afterClose.Error);
     }
 
+    // ─── Regression: morning boundary leave, employee returns mid-window ─────
+    // Bug from prod (May 7): morning leave 08:30–09:30 covering WorkStart.
+    // Employee arrived early at 09:22. The classifier only matched morning-leave
+    // returns within ±2 min of EndTime, so 09:22 (8 min before) fell through to
+    // plain CHECK_IN, leaving the leave unscanned. The user then had to
+    // file a separate cancel/mark-taken to clean it up.
+    //
+    // Now: any first scan at or after the leave's StartTime, when the leave
+    // covers WorkStart and hasn't been returned, fires CheckInAndLeaveReturn
+    // with the existing reconciliation handling early/late.
+
+    [Fact]
+    public async Task MorningBoundaryLeave_EarlyReturn_FiresCheckInAndLeaveReturn_WithShrink()
+    {
+        // WorkStart = 09:00; we use a 09:00–10:00 leave so it covers WorkStart
+        // (StartTime <= 09:00 < EndTime).
+        var leave = await SeedApprovedLeaveAsync(new TimeOnly(9, 0), new TimeOnly(10, 0));
+        var balanceBefore = (await _db.LeaveBalances.FirstAsync()).UsedHours;
+
+        // Scan at 09:22 — 38 min before EndTime, well outside the ±2-min window.
+        var first = await Scan(9, 22);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckInAndLeaveReturn, first.Outcome);
+        Assert.NotNull(first.Record);
+        Assert.NotNull(first.Leave!.ActualInAt);
+        Assert.Null(first.Leave.ActualOutAt); // boundary leave: no scan-out
+
+        // Reconciliation: early return → silent shrink to 09:00–09:22.
+        Assert.NotNull(first.ShrinkApplied);
+        var updatedLeave = await _db.EarlyLeaveRequests.FirstAsync(l => l.Id == leave.Id);
+        Assert.Equal(new TimeOnly(9, 22), updatedLeave.EndTime);
+        Assert.Equal(22, updatedLeave.Minutes);
+
+        // Balance refunded for the 38 unused minutes (38/60 hours).
+        var balanceAfter = (await _db.LeaveBalances.FirstAsync()).UsedHours;
+        Assert.Equal(balanceBefore - 38m / 60m, balanceAfter);
+
+        // Closing the day still works through the gate.
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckOut, (await Scan(17, 0)).Outcome);
+    }
+
     // ─── Regression: evening boundary leave scanned past the 5-min window ────
     // Bug from prod: leave 15:00–17:00 (covers WorkEnd 17:00). User scanned at
     // 15:08 to start the leave. Old classifier returned "OnFullDayLeave"; the
