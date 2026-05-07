@@ -530,25 +530,35 @@ public class AttendanceClassifierTests : IDisposable
     // ─── Phase 15.7: boundary leave caps EndTime at WorkEnd + sets CheckOutAt to WorkEnd ─
 
     [Fact]
-    public async Task BoundaryLeave_ScanInsideWindow_CheckOutAtIsWorkEndNotScanTime()
+    public async Task BoundaryLeave_ScanInsideWindow_CheckOutAtIsWorkEndAndStartShrinks()
     {
         // Leave 16:00–17:00 covers WorkEnd 17:00.
-        await SeedApprovedLeaveAsync(new TimeOnly(16, 0), new TimeOnly(17, 0));
+        var leave = await SeedApprovedLeaveAsync(new TimeOnly(16, 0), new TimeOnly(17, 0));
+        var initialBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
         await Scan(9, 0);
 
-        var scan = await Scan(16, 5);  // 5 min into the leave window
+        var scan = await Scan(16, 7);  // 7 min into the leave window
         Assert.Equal(AttendanceClassifierService.Outcome.CheckOutAndLeaveOut, scan.Outcome);
 
         var record = await _db.AttendanceRecords.FirstAsync();
-        // CheckOutAt should reflect WorkEnd (17:00 Jordan), not the 16:05 scan time.
+        // CheckOutAt should reflect WorkEnd (17:00 Jordan), not the 16:07 scan time.
         var jordan = record.CheckOutAt!.Value.ToOffset(TimeSpan.FromHours(3));
         Assert.Equal(17, jordan.Hour);
         Assert.Equal(0, jordan.Minute);
 
-        // Leave's ActualOutAt records the real scan time.
+        // Leave's ActualOutAt records the real scan time (audit trail).
         var jordanScan = scan.Leave!.ActualOutAt!.Value.ToOffset(TimeSpan.FromHours(3));
         Assert.Equal(16, jordanScan.Hour);
-        Assert.Equal(5, jordanScan.Minute);
+        Assert.Equal(7, jordanScan.Minute);
+
+        // StartTime shrunk to scan time → leave is now 16:07–17:00 (53 min, refund 7).
+        var updated = await _db.EarlyLeaveRequests.FirstAsync(l => l.Id == leave.Id);
+        Assert.Equal(new TimeOnly(16, 7), updated.StartTime);
+        Assert.Equal(new TimeOnly(17, 0), updated.EndTime);
+        Assert.Equal(53, updated.Minutes);
+
+        var balanceAfter = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+        Assert.Equal(initialBalance - (7m / 60m), balanceAfter);
     }
 
     [Fact]

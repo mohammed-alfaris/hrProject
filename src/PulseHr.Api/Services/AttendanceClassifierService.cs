@@ -170,7 +170,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
                              && workEnd!.Value <= upcomingLeave.EndTime;
             if (coversWorkEnd)
             {
-                return await ApplyCheckOutAndLeaveOutAsync(record!, upcomingLeave, utcNow, today, workEnd!.Value, lat, lng, inRange);
+                return await ApplyCheckOutAndLeaveOutAsync(record!, upcomingLeave, utcNow, nowJordan, today, workEnd!.Value, lat, lng, inRange);
             }
             return await ApplyLeaveOutAsync(upcomingLeave, utcNow, nowJordan, lat, lng, inRange, record);
         }
@@ -312,7 +312,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
     }
 
     private async Task<ScanResult> ApplyCheckOutAndLeaveOutAsync(
-        AttendanceRecord record, EarlyLeaveRequest leave, DateTimeOffset now,
+        AttendanceRecord record, EarlyLeaveRequest leave, DateTimeOffset now, TimeOnly nowJordan,
         DateOnly today, TimeOnly workEnd,
         double lat, double lng, bool inRange)
     {
@@ -321,34 +321,36 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         leave.ActualOutLng = (decimal)lng;
         leave.ActualOutInRange = inRange;
 
-        // Cap the leave at WorkEnd if it extends past — there's no work after WorkEnd, so
-        // any leave minutes past it are meaningless. Refund the trimmed minutes.
-        if (leave.EndTime > workEnd)
+        // Cap the leave at WorkEnd if it extends past — there's no work after WorkEnd.
+        if (leave.EndTime > workEnd) leave.EndTime = workEnd;
+
+        // Shift StartTime forward to scan time if the user scanned past the planned start
+        // (Phase 15.6 — same behavior as ApplyLeaveOutAsync on the non-boundary path).
+        // Refund the freed minutes (StartTime delta + any EndTime cap delta combined).
+        var oldMinutes = leave.Minutes;
+        var newStart = nowJordan > leave.StartTime ? nowJordan : leave.StartTime;
+        var newMinutes = SignedMinutes(leave.EndTime, newStart);
+        if (newMinutes > 0 && newMinutes < oldMinutes)
         {
-            var oldMinutes = leave.Minutes;
-            var newMinutes = SignedMinutes(workEnd, leave.StartTime);
-            if (newMinutes > 0 && newMinutes < oldMinutes)
+            var refunded = oldMinutes - newMinutes;
+            leave.StartTime = newStart;
+            leave.Minutes = newMinutes;
+
+            if (leave.Kind == EarlyLeaveKind.Personal)
             {
-                var refunded = oldMinutes - newMinutes;
-                leave.EndTime = workEnd;
-                leave.Minutes = newMinutes;
-
-                if (leave.Kind == EarlyLeaveKind.Personal)
-                {
-                    var bal = await db.LeaveBalances.Include(b => b.LeaveType)
-                        .FirstOrDefaultAsync(b => b.EmployeeId == leave.EmployeeId
-                                               && b.LeaveType!.Code == "ANNUAL"
-                                               && b.Year == leave.Date.Year);
-                    if (bal is not null) bal.UsedHours -= refunded / 60m;
-                }
-
-                var mode = leave.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
-                var credit = await db.AttendanceCredits
-                    .Where(c => c.EmployeeId == leave.EmployeeId && c.Date == leave.Date && c.Mode == mode)
-                    .OrderByDescending(c => c.CreatedAt)
-                    .FirstOrDefaultAsync();
-                if (credit is not null) credit.Minutes = newMinutes;
+                var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                    .FirstOrDefaultAsync(b => b.EmployeeId == leave.EmployeeId
+                                           && b.LeaveType!.Code == "ANNUAL"
+                                           && b.Year == leave.Date.Year);
+                if (bal is not null) bal.UsedHours -= refunded / 60m;
             }
+
+            var mode = leave.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+            var credit = await db.AttendanceCredits
+                .Where(c => c.EmployeeId == leave.EmployeeId && c.Date == leave.Date && c.Mode == mode)
+                .OrderByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync();
+            if (credit is not null) credit.Minutes = newMinutes;
         }
 
         // The user is on leave for the rest of the workday — record CheckOutAt at WorkEnd
