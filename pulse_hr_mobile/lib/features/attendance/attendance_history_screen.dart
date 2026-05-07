@@ -38,81 +38,10 @@ final attYearRecords = FutureProvider.family<List<Map<String, dynamic>>, int>(
   },
 );
 
-final attCredits = FutureProvider.family<List<Map<String, dynamic>>, int>(
-  (ref, year) {
-    ref.watch(sessionProvider);
-    final r = _yearRange(year);
-    return ref.watch(attendanceRepoProvider).myCredits(from: r.from, to: r.to);
-  },
-);
-
-int _missing(Map<String, dynamic> r) {
-  final l = (r['lateMinutes'] ?? 0) as int;
-  final co = (r['checkOutLateMinutes'] ?? 0) as int;
-  // Mid-day gap between segments — covered by AttendanceCredits when an
-  // approved مغادرة exists, charged as missing minutes when it doesn't.
-  final gap = (r['gapMinutes'] ?? 0) as int;
-  return (l > 0 ? l : 0) + (co < 0 ? -co : 0) + gap;
-}
-
-int _effective(Map<String, dynamic> r, Map<String, int> creditsByDate) {
-  final raw = _missing(r);
-  final c = creditsByDate[r['date']] ?? 0;
-  return (raw - c).clamp(0, raw);
-}
-
-/// Sum of inter-segment gaps for a single day. For consecutive sorted segments
-/// (segN.checkOutAt → segN+1.checkInAt) every non-negative interval is added.
-/// Trailing open segments contribute nothing — there's no checkOutAt to anchor
-/// a gap from. Uses Duration.inMinutes which truncates toward zero — a 2:45
-/// wall-clock delta floors to 2 min, matching the admin web's diffMinutes.
-int _gapMinutesForDay(List<Map<String, dynamic>> sortedSegs) {
-  if (sortedSegs.length <= 1) return 0;
-  var total = 0;
-  for (var i = 1; i < sortedSegs.length; i++) {
-    final prevOut = sortedSegs[i - 1]['checkOutAt'] as String?;
-    final currIn = sortedSegs[i]['checkInAt'] as String?;
-    if (prevOut == null || currIn == null) continue;
-    final mins = DateTime.parse(currIn).difference(DateTime.parse(prevOut)).inMinutes;
-    if (mins > 0) total += mins;
-  }
-  return total;
-}
-
-/// Multi-segment: collapse N rows per (employee, date) into one synthetic row whose
-/// lateMinutes comes from the FIRST check-in, checkOutLateMinutes from the LAST
-/// closed check-out, and gapMinutes from the sum of inter-segment intervals. A
-/// 1-segment day collapses to itself with gap=0.
-List<Map<String, dynamic>> _collapseByDate(List<Map<String, dynamic>> rows) {
-  final byDate = <String, List<Map<String, dynamic>>>{};
-  for (final r in rows) {
-    final d = r['date'] as String;
-    byDate.putIfAbsent(d, () => []).add(r);
-  }
-  return byDate.entries.map((e) {
-    final segs = [...e.value]..sort((a, b) =>
-        ((a['checkInAt'] ?? '') as String).compareTo((b['checkInAt'] ?? '') as String));
-    final firstWithIn = segs.firstWhere(
-      (s) => s['checkInAt'] != null,
-      orElse: () => segs.first,
-    );
-    // Use the LATEST segment (by checkInAt) — if it's open, the employee is currently
-    // at work and no early-checkout penalty should apply yet.
-    final lastSeg = segs.last;
-    final isCurrentlyOpen = lastSeg['checkOutAt'] == null;
-    return <String, dynamic>{
-      'date': e.key,
-      'checkInAt': firstWithIn['checkInAt'],
-      'checkOutAt': isCurrentlyOpen ? null : lastSeg['checkOutAt'],
-      // lateness only from the first segment of the day
-      'lateMinutes': firstWithIn['lateMinutes'],
-      // If still on the clock, don't penalize for "early checkout" yet.
-      'checkOutLateMinutes': isCurrentlyOpen ? null : lastSeg['checkOutLateMinutes'],
-      'gapMinutes': _gapMinutesForDay(segs),
-      'segmentCount': segs.length,
-    };
-  }).toList();
-}
+/// Phase 15: server returns one row per (employee, date) with `effectiveMissing`
+/// already accounting for approved leaves. Trust the server number — don't try
+/// to recompute or apply credits client-side, that double-counts coverage.
+int _effective(Map<String, dynamic> r) => (r['effectiveMissing'] as int?) ?? 0;
 
 class AttendanceHistoryScreen extends ConsumerStatefulWidget {
   const AttendanceHistoryScreen({super.key});
@@ -248,19 +177,14 @@ class _DailyTable extends ConsumerWidget {
 
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(attMonthRecords((year: year, month: month)));
-    ref.invalidate(attCredits(year));
     try {
-      await Future.wait([
-        ref.read(attMonthRecords((year: year, month: month)).future),
-        ref.read(attCredits(year).future),
-      ]);
+      await ref.read(attMonthRecords((year: year, month: month)).future);
     } catch (_) { /* AsyncValue surfaces the error inside .when */ }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recs = ref.watch(attMonthRecords((year: year, month: month)));
-    final credits = ref.watch(attCredits(year));
     return RefreshIndicator(
       onRefresh: () => _refresh(ref),
       child: recs.when(
@@ -272,22 +196,15 @@ class _DailyTable extends ConsumerWidget {
             children: [SizedBox(height: 300, child: _empty(l))],
           );
         }
-        final cMap = <String, int>{};
-        for (final c in credits.value ?? []) {
-          cMap[c['date']] = (cMap[c['date']] ?? 0) + (c['minutes'] as int);
-        }
-        // Multi-segment: collapse N segments per day into one row before rendering.
-        final rows = _collapseByDate(rawRows);
-        rows.sort((a, b) => (b['date'] as String).compareTo(a['date'] as String));
+        // Phase 15: server returns one row per day; no client-side collapse needed.
+        final rows = [...rawRows]..sort((a, b) => (b['date'] as String).compareTo(a['date'] as String));
         return ListView.separated(
           physics: const AlwaysScrollableScrollPhysics(),
           itemCount: rows.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (_, i) {
             final r = rows[i];
-            final eff = _effective(r, cMap);
-            final segs = (r['segmentCount'] as int?) ?? 1;
-            final gap = (r['gapMinutes'] as int?) ?? 0;
+            final eff = _effective(r);
             final missingCol = eff < _DAILY_GRACE ? T.stGreenFg : eff == _DAILY_GRACE ? T.stYellowFg : T.stRedFg;
             final pillKind = eff > _DAILY_GRACE ? PillKind.dailyLate : eff > 0 ? PillKind.withinGrace : PillKind.present;
             final pillText = eff > _DAILY_GRACE ? l.pillDailyLate : eff > 0 ? l.pillWithinGrace : l.pillPresent;
@@ -313,30 +230,9 @@ class _DailyTable extends ConsumerWidget {
                           const Icon(Icons.arrow_forward, size: 12, color: T.ink400),
                           const SizedBox(width: 6),
                           NumText(_time(r['checkOutAt']), style: const TextStyle(fontWeight: FontWeight.w600, color: T.ink900, fontSize: 14)),
-                          if (segs > 1) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(color: T.pulseBlue50, borderRadius: BorderRadius.circular(8)),
-                              child: NumText('$segs', style: const TextStyle(color: T.pulseBlue, fontWeight: FontWeight.w700, fontSize: 11)),
-                            ),
-                          ],
                         ]),
                         const SizedBox(height: 4),
-                        Row(children: [
-                          NumText('$eff ${l.minutes(0).split(' ').last}', style: TextStyle(color: missingCol, fontWeight: FontWeight.w700, fontSize: 12.5)),
-                          if (gap > 0) ...[
-                            const SizedBox(width: 8),
-                            // Inter-segment gap. The credit-aware effective missing on the
-                            // left already reflects whatever the مغادرة covers; this badge
-                            // just exposes the raw mid-day absence so the user sees WHY.
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(color: T.stYellowBg, borderRadius: BorderRadius.circular(8)),
-                              child: NumText('${l.attGap} $gap', style: const TextStyle(color: T.stYellowFg, fontWeight: FontWeight.w700, fontSize: 11)),
-                            ),
-                          ],
-                        ]),
+                        NumText('$eff ${l.minutes(0).split(' ').last}', style: TextStyle(color: missingCol, fontWeight: FontWeight.w700, fontSize: 12.5)),
                       ],
                     ),
                   ),
@@ -379,35 +275,23 @@ class _MonthlyTable extends ConsumerWidget {
 
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(attYearRecords(year));
-    ref.invalidate(attCredits(year));
     try {
-      await Future.wait([
-        ref.read(attYearRecords(year).future),
-        ref.read(attCredits(year).future),
-      ]);
+      await ref.read(attYearRecords(year).future);
     } catch (_) { /* AsyncValue surfaces the error inside .when */ }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recs = ref.watch(attYearRecords(year));
-    final credits = ref.watch(attCredits(year));
     return RefreshIndicator(
       onRefresh: () => _refresh(ref),
       child: recs.when(
-      data: (rawRows) {
-        final cMap = <String, int>{};
-        for (final c in credits.value ?? []) {
-          cMap[c['date']] = (cMap[c['date']] ?? 0) + (c['minutes'] as int);
-        }
-        // Multi-segment: collapse N segments per date into one row before aggregating,
-        // otherwise late minutes get counted per-segment instead of per-day.
-        final rows = _collapseByDate(rawRows);
-        // Aggregate per month
+      data: (rows) {
+        // Aggregate per month — server returns one row per (employee, date).
         final byMonth = List.generate(12, (_) => {'days': 0, 'missing': 0, 'lateDays': 0});
         for (final r in rows) {
           final m = int.parse((r['date'] as String).substring(5, 7)) - 1;
-          final eff = _effective(r, cMap);
+          final eff = _effective(r);
           byMonth[m]['days'] = (byMonth[m]['days'] as int) + 1;
           byMonth[m]['missing'] = (byMonth[m]['missing'] as int) + eff;
           if (eff > _DAILY_GRACE) byMonth[m]['lateDays'] = (byMonth[m]['lateDays'] as int) + 1;
