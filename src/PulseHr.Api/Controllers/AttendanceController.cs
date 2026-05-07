@@ -218,6 +218,11 @@ public class AttendanceController(
         const int LEAVE_OUT_WINDOW_MIN = 5;
         bool canScanNow = true;
         DateTimeOffset? scanAllowedAt = null;
+        // TEMP DEBUG — diagnose why gate isn't firing in prod
+        string? dbgWorkEnd = null;
+        string? dbgNextLeave = null;
+        string? dbgEarliest = null;
+        string? dbgNow = null;
 
         if (state == "Working")
         {
@@ -244,6 +249,12 @@ public class AttendanceController(
                 : SafeAddMinutes(workEnd.Value, -CHECK_OUT_BEFORE_WORKEND_MIN);
 
             TimeOnly? earliest = MinNullable(leaveOpensAt, workEndOpensAt);
+
+            dbgWorkEnd = workEnd?.ToString("HH:mm") ?? "null";
+            dbgNextLeave = nextLeave?.StartTime.ToString("HH:mm") ?? "null";
+            dbgEarliest = earliest?.ToString("HH:mm") ?? "null";
+            dbgNow = nowJordanTime.ToString("HH:mm");
+
             if (earliest is { } e && nowJordanTime < e)
             {
                 canScanNow = false;
@@ -263,6 +274,8 @@ public class AttendanceController(
             state,
             canScanNow,
             scanAllowedAt,
+            // TEMP DEBUG
+            _debug = new { workEnd = dbgWorkEnd, nextLeave = dbgNextLeave, earliest = dbgEarliest, now = dbgNow, leavesCount = leaves.Count },
             record = record == null ? null : new
             {
                 record.Id, record.CheckInAt, record.CheckOutAt,

@@ -279,6 +279,7 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
     // In Working state, false until we're within 5 min of WorkEnd or a leave is starting.
     final canScanNow = (ctx?['canScanNow'] as bool?) ?? true;
     final scanAllowedAt = ctx?['scanAllowedAt'] as String?;
+    final debugInfo = ctx?['_debug']?.toString();
 
     // Render four distinct cards based on state.
     return _StateCard(
@@ -289,6 +290,7 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       upcomingLeave: upcomingLeave,
       canScanNow: canScanNow,
       scanAllowedAt: scanAllowedAt,
+      debugInfo: debugInfo,
       onScan: _scanQr,
       onCancelLeave: _cancelLeave,
     );
@@ -322,6 +324,7 @@ class _StateCard extends StatelessWidget {
   /// when the user is too far from WorkEnd / no leave is starting → button hidden.
   final bool canScanNow;
   final String? scanAllowedAt;
+  final String? debugInfo;
   final VoidCallback onScan;
   final Future<void> Function(String id) onCancelLeave;
   const _StateCard({
@@ -332,6 +335,7 @@ class _StateCard extends StatelessWidget {
     required this.upcomingLeave,
     required this.canScanNow,
     required this.scanAllowedAt,
+    required this.debugInfo,
     required this.onScan,
     required this.onCancelLeave,
   });
@@ -484,6 +488,17 @@ class _StateCard extends StatelessWidget {
               ),
             ),
           ],
+          // TEMP DEBUG — remove after diagnosis
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(6),
+            color: Colors.black54,
+            child: Text(
+              'state=$state · canScanNow=$canScanNow · allowedAt=${scanAllowedAt ?? "null"}\n'
+              'srv=${debugInfo ?? "null"}',
+              style: const TextStyle(color: Colors.yellow, fontSize: 11),
+            ),
+          ),
         ],
       ),
     );
