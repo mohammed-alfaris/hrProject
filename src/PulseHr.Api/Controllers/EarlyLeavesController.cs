@@ -133,6 +133,53 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
     }
 
     /// <summary>
+    /// Admin sweep: list all مغادرة requests across employees in a date range,
+    /// with employee + department metadata joined. Powers the admin مغادرات tab
+    /// (daily / monthly views). Supports optional department filter.
+    /// </summary>
+    [HttpGet("list")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin,Manager")]
+    public async Task<IActionResult> List(
+        [FromQuery] DateOnly from,
+        [FromQuery] DateOnly to,
+        [FromQuery] Guid? departmentId,
+        [FromQuery] Guid? employeeId)
+    {
+        if (to < from) return BadRequest(new { error = "InvalidDateRange" });
+
+        var query = db.EarlyLeaveRequests
+            .Include(x => x.Employee).ThenInclude(e => e!.Department)
+            .Where(x => x.Date >= from && x.Date <= to);
+
+        if (departmentId is { } d) query = query.Where(x => x.Employee!.DepartmentId == d);
+        if (employeeId is { } e)   query = query.Where(x => x.EmployeeId == e);
+
+        var rows = await query.OrderBy(x => x.Date).ThenBy(x => x.StartTime).ToListAsync();
+
+        return Ok(rows.Select(x => new
+        {
+            x.Id,
+            x.EmployeeId,
+            employeeName = $"{x.Employee!.FirstNameAr} {x.Employee.LastNameAr}".Trim(),
+            employeeNameEn = $"{x.Employee.FirstNameEn} {x.Employee.LastNameEn}".Trim(),
+            departmentId = x.Employee.DepartmentId,
+            departmentNameAr = x.Employee.Department?.NameAr,
+            departmentNameEn = x.Employee.Department?.NameEn,
+            x.Date,
+            x.StartTime,
+            x.EndTime,
+            x.Minutes,
+            x.Reason,
+            kind = x.Kind.ToString(),
+            status = x.Status.ToString(),
+            x.ActualOutAt,
+            x.ActualInAt,
+            x.ActualOutInRange,
+            x.ActualInInRange,
+        }));
+    }
+
+    /// <summary>
     /// Returns requests that the current user is the next approver for:
     /// - As a manager: PendingManager requests where ManagerId = my employee id
     /// - As HR (Role HRAdmin/SuperAdmin): all PendingHr requests

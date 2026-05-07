@@ -8,6 +8,9 @@ import { Modal } from '../../../components/ui/Modal'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { leavesService } from '../../../services/leaves'
 import { useAuthStore } from '../../../store/authStore'
+import { EarlyLeavesTab } from '../components/EarlyLeavesTab'
+
+type TopTab = 'requests' | 'early'
 
 const PENDING_STATUSES = ['Pending', 'PendingManager', 'PendingHr']
 
@@ -15,6 +18,7 @@ export function LeaveManagementPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
+  const [topTab, setTopTab] = useState<TopTab>('requests')
   const [filter, setFilter] = useState<string>('Pending')
   const [selected, setSelected] = useState<string | null>(null)
   const [rejectNote, setRejectNote] = useState('')
@@ -87,6 +91,29 @@ export function LeaveManagementPage() {
     <div className="space-y-6">
       <PageHeader title={t('leaves.title')} subtitle={t('leaves.subtitle')} />
 
+      {/* Top-level tabs: requests vs early leaves */}
+      <div className="flex gap-2 border-b border-outline-variant/30">
+        {(['requests', 'early'] as TopTab[]).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setTopTab(tab)}
+            className={`px-5 py-2.5 text-label-md font-medium border-b-2 transition-colors -mb-px ${
+              topTab === tab
+                ? 'border-primary text-primary'
+                : 'border-transparent text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            {t(`leaves.topTab.${tab}`)}
+          </button>
+        ))}
+      </div>
+
+      {topTab === 'early' ? (
+        <div className="bg-white rounded-xl shadow-level-1 border border-outline-variant/30">
+          <EarlyLeavesTab />
+        </div>
+      ) : (
+        <>
       {/* Pending alert */}
       {(pendingCount ?? 0) > 0 && (
         <div className="bg-warning-container border border-warning/20 rounded-xl px-5 py-3.5 flex items-center gap-3">
@@ -240,6 +267,8 @@ export function LeaveManagementPage() {
           </div>
         )}
       </Modal>
+        </>
+      )}
     </div>
   )
 }

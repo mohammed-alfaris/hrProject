@@ -330,6 +330,10 @@
   "leaves": {
     "title": "إدارة الإجازات",
     "subtitle": "إدارة طلبات الإجازات والأرصدة",
+    "topTab": {
+      "requests": "طلبات الإجازات",
+      "early": "المغادرات"
+    },
     "pendingRequests": "الطلبات المعلّقة",
     "pendingAlert": "{{count}} طلب إجازة بانتظار مراجعتك.",
     "noRequests": "لا توجد طلبات",
@@ -386,6 +390,37 @@
       "Approved": "موافق عليه",
       "Rejected": "مرفوض",
       "Cancelled": "ملغاة"
+    }
+  },
+  "earlyLeavesAdmin": {
+    "period": "الفترة",
+    "granularity": {
+      "daily": "يومي",
+      "monthly": "شهري"
+    },
+    "date": "التاريخ",
+    "month": "الشهر",
+    "year": "السنة",
+    "department": "القسم",
+    "allDepts": "كل الأقسام",
+    "empty": "لا توجد مغادرات في هذه الفترة",
+    "summary": {
+      "totalRequests": "إجمالي الطلبات",
+      "totalMinutes": "إجمالي الدقائق",
+      "totalHours": "إجمالي الساعات"
+    },
+    "col": {
+      "employee": "الموظف",
+      "department": "القسم",
+      "date": "التاريخ",
+      "planned": "المخطط",
+      "minutes": "الدقائق",
+      "actualOut": "الخروج",
+      "actualIn": "العودة",
+      "kindStatus": "النوع / الحالة",
+      "requestCount": "عدد الطلبات",
+      "totalMinutes": "إجمالي الدقائق",
+      "totalHours": "إجمالي الساعات"
     }
   },
   "attendance": {

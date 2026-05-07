@@ -330,6 +330,10 @@
   "leaves": {
     "title": "Leave Management",
     "subtitle": "Manage employee leave requests and balances",
+    "topTab": {
+      "requests": "Leave Requests",
+      "early": "Early Leaves (مغادرات)"
+    },
     "pendingRequests": "Pending Requests",
     "pendingAlert": "{{count}} leave request(s) are waiting for your review.",
     "noRequests": "No requests found",
@@ -386,6 +390,37 @@
       "Approved": "Approved",
       "Rejected": "Rejected",
       "Cancelled": "Cancelled"
+    }
+  },
+  "earlyLeavesAdmin": {
+    "period": "Period",
+    "granularity": {
+      "daily": "Daily",
+      "monthly": "Monthly"
+    },
+    "date": "Date",
+    "month": "Month",
+    "year": "Year",
+    "department": "Department",
+    "allDepts": "All departments",
+    "empty": "No early leaves in this period",
+    "summary": {
+      "totalRequests": "Total requests",
+      "totalMinutes": "Total minutes",
+      "totalHours": "Total hours"
+    },
+    "col": {
+      "employee": "Employee",
+      "department": "Department",
+      "date": "Date",
+      "planned": "Planned",
+      "minutes": "Minutes",
+      "actualOut": "Out",
+      "actualIn": "Return",
+      "kindStatus": "Kind / Status",
+      "requestCount": "Requests",
+      "totalMinutes": "Minutes",
+      "totalHours": "Hours"
     }
   },
   "attendance": {

@@ -60,9 +60,35 @@ export interface EarlyLeaveRequest {
   createdAt: string
 }
 
+/** Row shape returned by `GET /early-leaves/list` — joins employee + department. */
+export interface EarlyLeaveRow {
+  id: string
+  employeeId: string
+  employeeName: string
+  employeeNameEn: string
+  departmentId?: string | null
+  departmentNameAr?: string | null
+  departmentNameEn?: string | null
+  date: string
+  startTime: string
+  endTime: string
+  minutes: number
+  reason?: string
+  kind: 'Personal' | 'Work'
+  status: 'PendingManager' | 'PendingHr' | 'Approved' | 'Rejected' | 'Cancelled'
+  actualOutAt?: string | null
+  actualInAt?: string | null
+  actualOutInRange?: boolean | null
+  actualInInRange?: boolean | null
+}
+
 export const earlyLeavesService = {
   listForEmployee: (employeeId: string) =>
     api.get<EarlyLeaveRequest[]>(`/early-leaves/employee/${employeeId}`).then(r => r.data),
+
+  /** Admin sweep across all employees in a date range. Powers the مغادرات tab. */
+  list: (params: { from: string; to: string; departmentId?: string; employeeId?: string }) =>
+    api.get<EarlyLeaveRow[]>('/early-leaves/list', { params }).then(r => r.data),
 
   /** Phase 15: cancel an Approved مغادرة that hasn't been scanned yet.
    *  Owner or admin. Returns 409 if ActualOutAt or ActualInAt is set. */
