@@ -4,6 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_storage.dart';
 import 'env.dart';
 
+// Import auth provider to trigger logout on auth failure
+// Note: This is safe because dioProvider is only used by authRepository after initialization
+import '../features/auth/auth_provider.dart';
+
 final authStorageProvider = Provider<AuthStorage>((ref) => AuthStorage());
 
 final dioProvider = Provider<Dio>((ref) {
@@ -52,6 +56,10 @@ final dioProvider = Provider<Dio>((ref) {
             }
           } catch (_) {/* fall through to error */}
         }
+        // Refresh failed or no refresh token → clear auth and force re-login
+        await storage.clear();
+        // Trigger logout to update auth state and redirect to login
+        ref.read(authProvider.notifier).logout();
       }
       handler.next(e);
     },

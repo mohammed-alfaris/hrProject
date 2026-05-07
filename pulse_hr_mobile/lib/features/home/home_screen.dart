@@ -79,9 +79,13 @@ class HomeScreen extends ConsumerWidget {
           const SizedBox(height: 20),
 
           // Check-in card — state machine driven by /attendance/me/today-context.
-          _CheckInCard(context: ctx.value, l: l, onChanged: () {
-            ref.invalidate(homeTodayContextProvider);
-          }),
+          ctx.when(
+            data: (context) => _CheckInCard(context: context, l: l, onChanged: () {
+              ref.invalidate(homeTodayContextProvider);
+            }),
+            loading: () => const SizedBox(height: 200, child: Center(child: CircularProgressIndicator())),
+            error: (_, __) => const SizedBox.shrink(),
+          ),
 
           const SizedBox(height: 16),
 
