@@ -401,17 +401,17 @@ public class AttendanceClassifierTests : IDisposable
         Assert.Null(record);
     }
 
-    // ─── Bonus: LEAVE_OUT in the 5-min late-out window ───────────────────────
+    // ─── Bonus: scan exactly at StartTime — LEAVE_OUT, no shrink ─────────────
 
     [Fact]
-    public async Task LateOut_StillClassifiesAsLeaveOut_WithinWindow()
+    public async Task ExactStartTime_LeaveOut_NoShrink()
     {
         await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
 
         await Scan(9, 0);
-        var slightlyLate = await Scan(13, 4);
-        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, slightlyLate.Outcome);
-        Assert.Null(slightlyLate.ShrinkApplied);  // within tolerance, no shrink
+        var onTime = await Scan(13, 0);
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, onTime.Outcome);
+        Assert.Null(onTime.ShrinkApplied);  // delta = 0 → no shrink
     }
 
     // ─── Phase 15.5: late LEAVE_OUT silent shrink ────────────────────────────

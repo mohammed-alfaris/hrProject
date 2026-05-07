@@ -229,38 +229,40 @@ public class AttendanceController(
             var workEnd = shift?.WorkEndTime ?? employee.Department?.WorkEndTime;
             var nowJordanTime = TimeOnly.FromTimeSpan(nowJordan.TimeOfDay);
 
-            // Find the next approved leave today that hasn't been started yet AND is still
-            // upcoming. ActualOutAt == null is not enough on its own — a morning boundary
-            // leave that was used via CheckInAndLeaveReturn has ActualInAt set but ActualOutAt
-            // null (no out-scan happened, the leave just covered WorkStart). Excluding leaves
-            // with StartTime in the past correctly filters those out.
-            var nextLeave = leaves
-                .Where(l => l.Status == EarlyLeaveStatus.Approved
-                         && l.ActualOutAt == null
-                         && l.StartTime >= nowJordanTime)
-                .OrderBy(l => l.StartTime)
-                .FirstOrDefault();
+            // If we're inside any leave's [StartTime − 5, EndTime) window AND it hasn't been
+            // started, the button stays unlocked so the user can fire LEAVE_OUT at any point
+            // during the leave (the classifier will silently shrink the leave to the scan time).
+            var inLeaveWindow = leaves.Any(l => l.Status == EarlyLeaveStatus.Approved
+                                             && l.ActualOutAt == null
+                                             && SafeAddMinutes(l.StartTime, -LEAVE_OUT_WINDOW_MIN) <= nowJordanTime
+                                             && nowJordanTime < l.EndTime);
 
-            // Earliest moment the user is allowed to scan (the smaller of: leave-out window opens, WorkEnd window opens).
-            TimeOnly? leaveOpensAt = nextLeave is null
-                ? (TimeOnly?)null
-                : SafeAddMinutes(nextLeave.StartTime, -LEAVE_OUT_WINDOW_MIN);
-            TimeOnly? workEndOpensAt = workEnd is null
-                ? (TimeOnly?)null
-                : SafeAddMinutes(workEnd.Value, -CHECK_OUT_BEFORE_WORKEND_MIN);
+            if (!inLeaveWindow)
+            {
+                // No active leave window — gate against the next strictly-future leave (if any) and WorkEnd.
+                // Excludes morning boundary leaves whose ActualOutAt stays null forever
+                // (the leave covered WorkStart, so only a return scan ever happens).
+                var nextLeave = leaves
+                    .Where(l => l.Status == EarlyLeaveStatus.Approved
+                             && l.ActualOutAt == null
+                             && l.StartTime > nowJordanTime)
+                    .OrderBy(l => l.StartTime)
+                    .FirstOrDefault();
 
-            TimeOnly? earliest = MinNullable(leaveOpensAt, workEndOpensAt);
-            if (earliest is { } e && nowJordanTime < e)
-            {
-                canScanNow = false;
-                // Build a UTC DateTimeOffset for that moment today (Jordan-local).
-                var jordanOpensAt = new DateTimeOffset(today.Year, today.Month, today.Day, e.Hour, e.Minute, 0, TimeSpan.FromHours(3));
-                scanAllowedAt = jordanOpensAt;
-            }
-            else if (earliest is null)
-            {
-                // No schedule at all — leave the lock disabled to avoid trapping the user.
-                canScanNow = true;
+                TimeOnly? leaveOpensAt = nextLeave is null
+                    ? (TimeOnly?)null
+                    : SafeAddMinutes(nextLeave.StartTime, -LEAVE_OUT_WINDOW_MIN);
+                TimeOnly? workEndOpensAt = workEnd is null
+                    ? (TimeOnly?)null
+                    : SafeAddMinutes(workEnd.Value, -CHECK_OUT_BEFORE_WORKEND_MIN);
+
+                TimeOnly? earliest = MinNullable(leaveOpensAt, workEndOpensAt);
+                if (earliest is { } e && nowJordanTime < e)
+                {
+                    canScanNow = false;
+                    var jordanOpensAt = new DateTimeOffset(today.Year, today.Month, today.Day, e.Hour, e.Minute, 0, TimeSpan.FromHours(3));
+                    scanAllowedAt = jordanOpensAt;
+                }
             }
         }
 

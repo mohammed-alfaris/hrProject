@@ -259,15 +259,16 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
 
     /// <summary>
     /// Late LEAVE_OUT reconciliation:
-    /// - delta ≤ LATE_OUT_WINDOW_MIN → within the on-time window, no-op (preserves the prior
-    ///   ±5 min tolerance around StartTime).
-    /// - delta &gt; LATE_OUT_WINDOW_MIN → shrink leave.StartTime to nowJordan, recompute
-    ///   Minutes, refund balance (Personal), adjust matching credit.
+    /// - delta ≤ 0 (scan at or before StartTime, including the 5-min EARLY_OUT_WINDOW) → no-op.
+    ///   The 5 min before are absorbed by the leave's coverage; the leave still begins at the
+    ///   planned StartTime.
+    /// - delta &gt; 0 → shrink leave.StartTime to nowJordan, recompute Minutes, refund balance
+    ///   (Personal), adjust matching credit. No tolerance — even a 1-min late scan shrinks.
     /// </summary>
     private async Task<ShrinkInfo?> ApplyOutShrinkAsync(EarlyLeaveRequest leave, TimeOnly nowJordan)
     {
         var delta = SignedMinutes(nowJordan, leave.StartTime);  // positive when nowJordan is past StartTime
-        if (delta <= LATE_OUT_WINDOW_MIN) return null;
+        if (delta <= 0) return null;
 
         var oldMinutes = leave.Minutes;
         var newMinutes = SignedMinutes(leave.EndTime, nowJordan);
