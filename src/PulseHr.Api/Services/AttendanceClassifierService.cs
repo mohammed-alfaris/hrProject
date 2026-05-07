@@ -51,7 +51,10 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
     );
 
     public record ExtensionInfo(Guid SourceRequestId, int ExtraMinutes, string SuggestedStartTime, string SuggestedEndTime, string Kind);
-    public record ShrinkInfo(string NewEndTime, int MinutesRefunded);
+    /// <summary>Reports that a leave's boundary moved silently (no client prompt).
+    /// Side = "start" means leave.StartTime was pushed forward (late LEAVE_OUT scan);
+    /// Side = "end"   means leave.EndTime was pulled back (early LEAVE_RETURN scan).</summary>
+    public record ShrinkInfo(string Side, string NewBoundary, int MinutesRefunded);
 
     /// <summary>
     /// Classifies the scan, validates geofence (caller already validated the QR token if QR path),
@@ -100,25 +103,16 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
             .OrderBy(l => l.StartTime)
             .ToListAsync();
 
-        // ─── 0. Reject if a leave currently covers `now` AND no other branch can claim it.
-        // Catches "employee never scanned for an approved full-day leave and is trying to scan
-        // mid-window." The exemptions, in order:
-        //   a) Scan inside the LEAVE_OUT window (StartTime ± LATE_OUT_WINDOW_MIN)
-        //   b) Scan inside the LEAVE_RETURN window (EndTime ± RETURN_TOLERANCE_MIN)
-        //   c) Morning boundary leave (covers WorkStart) — § 3 turns it into CHECK_IN_AND_LEAVE_RETURN
-        //   d) Evening boundary leave (covers WorkEnd) — § 4 turns it into CHECK_OUT_AND_LEAVE_OUT
-        // Without (d) the user gets a misleading "OnFullDayLeave" when scanning more than 5 min
-        // after the start of an approved 15:00–17:00 leave.
+        // ─── 0. Reject if the user is scanning during a leave they've already taken
+        // (both ActualOutAt and ActualInAt set). Otherwise mid-window scans during an
+        // approved leave fall through to § 4, which will fire LEAVE_OUT with a silent
+        // shrink (leave.StartTime moves forward to the scan time).
         var covering = leaves.FirstOrDefault(l => l.StartTime <= nowJordan && nowJordan < l.EndTime);
         if (covering is not null
-            && AbsMinutes(nowJordan, covering.EndTime) > RETURN_TOLERANCE_MIN
-            && AbsMinutes(nowJordan, covering.StartTime) > LATE_OUT_WINDOW_MIN
-            && covering.ActualOutAt is null && covering.ActualInAt is null)
+            && covering.ActualOutAt is not null
+            && covering.ActualInAt is not null)
         {
-            var isMorningCover = workStart is { } ws && covering.StartTime <= ws && ws < covering.EndTime;
-            var isEveningCover = workEnd is { } we && covering.StartTime < we && we <= covering.EndTime;
-            if (!isMorningCover && !isEveningCover)
-                return new ScanResult(Outcome.RejectOnFullDayLeave, record, covering, null, null, "OnFullDayLeave");
+            return new ScanResult(Outcome.RejectOnFullDayLeave, record, covering, null, null, "OnFullDayLeave");
         }
 
         // ─── 1. Already on a leave (most specific) — this scan is the return.
@@ -158,22 +152,16 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         }
 
         // ─── 4. Day open — is an upcoming leave matching this scan?
-        // Two cases qualify:
-        //   (a) Scan within ±5 min of the leave's StartTime (normal LEAVE_OUT window).
-        //   (b) An evening boundary leave (covers WorkEnd) where now is anywhere inside
-        //       [StartTime, EndTime). Without (b), employees who arrive at the kiosk past
-        //       the 5-min window for an end-of-day leave used to fall through to the
-        //       TooEarlyToCheckOut reject — now they correctly fire CHECK_OUT_AND_LEAVE_OUT.
+        // A leave qualifies when nowJordan is in [StartTime − EARLY_OUT_WINDOW, EndTime).
+        // - Within ±RETURN_TOLERANCE of StartTime  → on-time start, no shrink.
+        // - Earlier (still inside EARLY_OUT_WINDOW) → silent early start (covered by leave).
+        // - Later (anywhere up to EndTime)         → silent late start: leave.StartTime
+        //   gets pushed forward to the scan time and the freed minutes are refunded.
+        // Evening boundary leaves (covers WorkEnd) are subsumed by this single condition.
         var upcomingLeave = leaves
             .Where(l => l.ActualOutAt is null
-                     && (
-                         (AddMinutes(l.StartTime, -EARLY_OUT_WINDOW_MIN) <= nowJordan
-                          && nowJordan <= AddMinutes(l.StartTime, LATE_OUT_WINDOW_MIN))
-                         ||
-                         (workEnd is { } we
-                          && l.StartTime < we && we <= l.EndTime
-                          && l.StartTime <= nowJordan && nowJordan < l.EndTime)
-                     ))
+                     && AddMinutes(l.StartTime, -EARLY_OUT_WINDOW_MIN) <= nowJordan
+                     && nowJordan < l.EndTime)
             .OrderBy(l => l.StartTime)
             .FirstOrDefault();
         if (upcomingLeave is not null)
@@ -184,7 +172,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
             {
                 return await ApplyCheckOutAndLeaveOutAsync(record!, upcomingLeave, utcNow, lat, lng, inRange);
             }
-            return await ApplyLeaveOutAsync(upcomingLeave, utcNow, lat, lng, inRange, record);
+            return await ApplyLeaveOutAsync(upcomingLeave, utcNow, nowJordan, lat, lng, inRange, record);
         }
 
         // ─── 5. Open day, no leave context → check-out.
@@ -252,15 +240,60 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
     }
 
     private async Task<ScanResult> ApplyLeaveOutAsync(
-        EarlyLeaveRequest leave, DateTimeOffset now,
+        EarlyLeaveRequest leave, DateTimeOffset now, TimeOnly nowJordan,
         double lat, double lng, bool inRange, AttendanceRecord? record)
     {
         leave.ActualOutAt = now;
         leave.ActualOutLat = (decimal)lat;
         leave.ActualOutLng = (decimal)lng;
         leave.ActualOutInRange = inRange;
+
+        // If the scan is more than RETURN_TOLERANCE_MIN past the planned StartTime,
+        // silently shrink the leave so it begins at scan time. Symmetric to the early-
+        // return shrink on the LEAVE_RETURN side. Refunds the freed minutes (Personal).
+        var shrink = await ApplyOutShrinkAsync(leave, nowJordan);
+
         await db.SaveChangesAsync();
-        return new ScanResult(Outcome.LeaveOut, record, leave, null, null, null);
+        return new ScanResult(Outcome.LeaveOut, record, leave, null, shrink, null);
+    }
+
+    /// <summary>
+    /// Late LEAVE_OUT reconciliation:
+    /// - delta ≤ LATE_OUT_WINDOW_MIN → within the on-time window, no-op (preserves the prior
+    ///   ±5 min tolerance around StartTime).
+    /// - delta &gt; LATE_OUT_WINDOW_MIN → shrink leave.StartTime to nowJordan, recompute
+    ///   Minutes, refund balance (Personal), adjust matching credit.
+    /// </summary>
+    private async Task<ShrinkInfo?> ApplyOutShrinkAsync(EarlyLeaveRequest leave, TimeOnly nowJordan)
+    {
+        var delta = SignedMinutes(nowJordan, leave.StartTime);  // positive when nowJordan is past StartTime
+        if (delta <= LATE_OUT_WINDOW_MIN) return null;
+
+        var oldMinutes = leave.Minutes;
+        var newMinutes = SignedMinutes(leave.EndTime, nowJordan);
+        if (newMinutes <= 0 || newMinutes >= oldMinutes) return null;
+
+        var refunded = oldMinutes - newMinutes;
+        leave.StartTime = nowJordan;
+        leave.Minutes = newMinutes;
+
+        if (leave.Kind == EarlyLeaveKind.Personal)
+        {
+            var bal = await db.LeaveBalances.Include(b => b.LeaveType)
+                .FirstOrDefaultAsync(b => b.EmployeeId == leave.EmployeeId
+                                       && b.LeaveType!.Code == "ANNUAL"
+                                       && b.Year == leave.Date.Year);
+            if (bal is not null) bal.UsedHours -= refunded / 60m;
+        }
+
+        var mode = leave.Kind == EarlyLeaveKind.Personal ? "leave" : "work";
+        var credit = await db.AttendanceCredits
+            .Where(c => c.EmployeeId == leave.EmployeeId && c.Date == leave.Date && c.Mode == mode)
+            .OrderByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
+        if (credit is not null) credit.Minutes = newMinutes;
+
+        return new ShrinkInfo("start", nowJordan.ToString("HH:mm"), refunded);
     }
 
     private async Task<ScanResult> ApplyLeaveReturnAsync(
@@ -346,7 +379,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
                 .FirstOrDefaultAsync();
             if (credit is not null) credit.Minutes = newMinutes;
 
-            return (null, new ShrinkInfo(nowJordan.ToString("HH:mm"), refunded));
+            return (null, new ShrinkInfo("end", nowJordan.ToString("HH:mm"), refunded));
         }
 
         if (delta > RETURN_TOLERANCE_MIN)

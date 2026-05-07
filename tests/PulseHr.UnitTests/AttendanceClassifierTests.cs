@@ -310,7 +310,8 @@ public class AttendanceClassifierTests : IDisposable
 
         Assert.Equal(AttendanceClassifierService.Outcome.LeaveReturn, earlyReturn.Outcome);
         Assert.NotNull(earlyReturn.ShrinkApplied);
-        Assert.Equal("13:30", earlyReturn.ShrinkApplied!.NewEndTime);
+        Assert.Equal("end", earlyReturn.ShrinkApplied!.Side);
+        Assert.Equal("13:30", earlyReturn.ShrinkApplied.NewBoundary);
         Assert.Equal(30, earlyReturn.ShrinkApplied.MinutesRefunded);
 
         // Verify shrink persisted: leave is now 30 min, balance refunded by 30/60 = 0.5h
@@ -410,6 +411,35 @@ public class AttendanceClassifierTests : IDisposable
         await Scan(9, 0);
         var slightlyLate = await Scan(13, 4);
         Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, slightlyLate.Outcome);
+        Assert.Null(slightlyLate.ShrinkApplied);  // within tolerance, no shrink
+    }
+
+    // ─── Phase 15.5: late LEAVE_OUT silent shrink ────────────────────────────
+    // Leave 11:00–13:00. Employee scans at 11:30 (30 min late). The leave should
+    // shrink to 11:30–13:00, refunding 30 min to balance, with no client prompt.
+
+    [Fact]
+    public async Task LateOut_PastWindow_ShrinksLeaveStartTimeAndRefunds()
+    {
+        var leave = await SeedApprovedLeaveAsync(new TimeOnly(11, 0), new TimeOnly(13, 0));
+        var initialBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+
+        await Scan(9, 0);
+        var lateOut = await Scan(11, 30);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.LeaveOut, lateOut.Outcome);
+        Assert.NotNull(lateOut.ShrinkApplied);
+        Assert.Equal("start", lateOut.ShrinkApplied!.Side);
+        Assert.Equal("11:30", lateOut.ShrinkApplied.NewBoundary);
+        Assert.Equal(30, lateOut.ShrinkApplied.MinutesRefunded);
+
+        var updated = await _db.EarlyLeaveRequests.FirstAsync(l => l.Id == leave.Id);
+        Assert.Equal(new TimeOnly(11, 30), updated.StartTime);
+        Assert.Equal(new TimeOnly(13, 0), updated.EndTime);
+        Assert.Equal(90, updated.Minutes);
+
+        var balanceAfter = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+        Assert.Equal(initialBalance - 0.5m, balanceAfter);
     }
 
     // ─── Bonus: REJECT after CheckOut ────────────────────────────────────────
