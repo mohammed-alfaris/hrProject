@@ -5,6 +5,7 @@ using Microsoft.Extensions.Localization;
 using PulseHr.Api.Localization;
 using PulseHr.Api.Middleware;
 using PulseHr.Api.Resources;
+using PulseHr.Application.Leaves.Services;
 using PulseHr.Domain.Entities;
 using PulseHr.Domain.Enums;
 using PulseHr.Infrastructure.Persistence;
@@ -14,7 +15,7 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/employees")]
 [Authorize]
-public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedResources> loc) : ControllerBase
+public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedResources> loc, LeaveBalanceService leaveSvc) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(
@@ -227,6 +228,31 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             });
         }
         if (templates.Any()) await db.SaveChangesAsync();
+
+        // Auto-initialize leave balances for the current year. Mirrors the seeder
+        // and the manual POST /leaves/balance/initialize/{employeeId} endpoint —
+        // without this every new hire shows 0 days on the mobile app until HR
+        // remembers to call the initialize endpoint manually.
+        var currentYear = DateTime.UtcNow.Year;
+        var leaveTypes = await db.LeaveTypes.ToListAsync();
+        var annualEntitlement = leaveSvc.GetAnnualEntitlement(employee.HireDate, currentYear);
+        foreach (var lt in leaveTypes)
+        {
+            var entitled = lt.Code switch
+            {
+                "ANNUAL" => (decimal)annualEntitlement,
+                _ => (decimal)lt.MaxDays,
+            };
+            db.LeaveBalances.Add(new LeaveBalance
+            {
+                EmployeeId = employee.Id,
+                LeaveTypeId = lt.Id,
+                Year = currentYear,
+                EntitledHours = entitled * 8m,
+                UsedHours = 0m,
+            });
+        }
+        if (leaveTypes.Any()) await db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(Get), new { id = employee.Id }, new { employee.Id });
     }

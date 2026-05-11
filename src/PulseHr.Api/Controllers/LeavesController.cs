@@ -480,6 +480,54 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         await db.SaveChangesAsync();
         return NoContent();
     }
+
+    /// <summary>
+    /// Backfill: walks every Active employee and creates missing balances for the
+    /// target year. Idempotent — existing rows are untouched. Run once after
+    /// deploying the auto-init Create endpoint to fix users imported before then.
+    /// </summary>
+    [HttpPost("balance/initialize-all")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> InitializeAll([FromQuery] int? year)
+    {
+        var targetYear = year ?? DateTime.UtcNow.Year;
+        var employees = await db.Employees
+            .Where(e => e.Status == EmployeeStatus.Active)
+            .ToListAsync();
+        var leaveTypes = await db.LeaveTypes.ToListAsync();
+
+        var existing = await db.LeaveBalances
+            .Where(b => b.Year == targetYear)
+            .Select(b => new { b.EmployeeId, b.LeaveTypeId })
+            .ToListAsync();
+        var have = new HashSet<(Guid, Guid)>(existing.Select(x => (x.EmployeeId, x.LeaveTypeId)));
+
+        var inserted = 0;
+        foreach (var emp in employees)
+        {
+            var annualEntitlement = leaveSvc.GetAnnualEntitlement(emp.HireDate, targetYear);
+            foreach (var lt in leaveTypes)
+            {
+                if (have.Contains((emp.Id, lt.Id))) continue;
+                var entitled = lt.Code switch
+                {
+                    "ANNUAL" => (decimal)annualEntitlement,
+                    _ => (decimal)lt.MaxDays,
+                };
+                db.LeaveBalances.Add(new LeaveBalance
+                {
+                    EmployeeId = emp.Id,
+                    LeaveTypeId = lt.Id,
+                    Year = targetYear,
+                    EntitledHours = entitled * 8m,
+                    UsedHours = 0,
+                });
+                inserted++;
+            }
+        }
+        if (inserted > 0) await db.SaveChangesAsync();
+        return Ok(new { year = targetYear, employees = employees.Count, inserted });
+    }
 }
 
 public record SubmitLeaveRequest(Guid LeaveTypeId, DateOnly StartDate, DateOnly EndDate, decimal DaysRequested, string? Reason);
