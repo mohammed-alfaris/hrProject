@@ -126,10 +126,47 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         if (user?.EmployeeId == null) return Forbid();
 
         var employeeId = user.EmployeeId.Value;
-        var year = req.StartDate.Year;
 
-        // إجازة is whole-day units; clients send DaysRequested directly.
-        var daysRequested = req.DaysRequested;
+        if (req.EndDate < req.StartDate)
+            return BadRequest(new { error = loc["EndDateBeforeStart"].Value });
+
+        // Phase 16: reject overlap with any non-final leave on the same employee.
+        // [a.Start, a.End] ∩ [req.Start, req.End] ≠ ∅ ⇔ a.Start <= req.End && req.Start <= a.End.
+        var hasOverlap = await db.LeaveRequests.AnyAsync(r =>
+            r.EmployeeId == employeeId
+            && r.Status != LeaveStatus.Rejected
+            && r.Status != LeaveStatus.Cancelled
+            && r.StartDate <= req.EndDate
+            && req.StartDate <= r.EndDate);
+        if (hasOverlap)
+            return BadRequest(new { error = loc["OverlappingLeave"].Value });
+
+        var employee = await db.Employees
+            .Include(e => e.Department)
+            .FirstAsync(e => e.Id == employeeId);
+
+        // Phase 16: compute working days, skipping weekends + public holidays.
+        // Bitmask: Sun=1, Mon=2, Tue=4, Wed=8, Thu=16, Fri=32, Sat=64 (Jordan default 31 = Sun–Thu).
+        var workDaysMask = employee.Department?.WorkDays ?? 31;
+        var holidayDates = (await db.Holidays
+            .Where(h => h.Date >= req.StartDate && h.Date <= req.EndDate
+                     && (h.DepartmentId == null || h.DepartmentId == employee.DepartmentId))
+            .Select(h => h.Date)
+            .ToListAsync()).ToHashSet();
+
+        decimal daysRequested = 0;
+        for (var d = req.StartDate; d <= req.EndDate; d = d.AddDays(1))
+        {
+            var bit = 1 << (int)d.DayOfWeek;        // Sun=0 → bit 1, Mon=1 → bit 2, ...
+            if ((workDaysMask & bit) == 0) continue; // weekend
+            if (holidayDates.Contains(d)) continue;  // public holiday
+            daysRequested++;
+        }
+
+        if (daysRequested <= 0)
+            return BadRequest(new { error = loc["NoWorkingDaysInRange"].Value });
+
+        var year = req.StartDate.Year;
 
         var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
             b.EmployeeId == employeeId && b.LeaveTypeId == req.LeaveTypeId && b.Year == year);
@@ -137,7 +174,6 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         if (balance == null || balance.RemainingHours < daysRequested * 8m)
             return BadRequest(new { error = loc["InsufficientLeaveBalance"].Value });
 
-        var employee = await db.Employees.FirstAsync(e => e.Id == employeeId);
         var role = user.Role;
         var isTopOfChain = role == "SuperAdmin" || (role == "HRAdmin" && employee.ManagerId == null);
 

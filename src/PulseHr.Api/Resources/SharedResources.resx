@@ -38,6 +38,9 @@
   <data name="InsufficientLeaveBalance"><value>Insufficient leave balance.</value></data>
   <data name="LeaveRequestNotPending"><value>This leave request is not in pending status.</value></data>
   <data name="LeaveRequestNotFound"><value>Leave request not found.</value></data>
+  <data name="OverlappingLeave"><value>There is an overlap with another leave.</value></data>
+  <data name="NoWorkingDaysInRange"><value>The selected range has no working days.</value></data>
+  <data name="EndDateBeforeStart"><value>End date cannot be before start date.</value></data>
 
   <!-- Attendance -->
   <data name="AlreadyCheckedIn"><value>You have already checked in today.</value></data>

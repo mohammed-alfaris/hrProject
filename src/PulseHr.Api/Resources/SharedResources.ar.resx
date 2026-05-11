@@ -38,6 +38,9 @@
   <data name="InsufficientLeaveBalance"><value>رصيد الإجازة غير كافٍ.</value></data>
   <data name="LeaveRequestNotPending"><value>طلب الإجازة هذا ليس في حالة الانتظار.</value></data>
   <data name="LeaveRequestNotFound"><value>طلب الإجازة غير موجود.</value></data>
+  <data name="OverlappingLeave"><value>يوجد تداخل مع إجازة أخرى.</value></data>
+  <data name="NoWorkingDaysInRange"><value>الفترة المحددة لا تحتوي على أيام عمل.</value></data>
+  <data name="EndDateBeforeStart"><value>تاريخ النهاية لا يمكن أن يكون قبل تاريخ البداية.</value></data>
 
   <!-- Attendance -->
   <data name="AlreadyCheckedIn"><value>لقد سجّلت حضورك بالفعل اليوم.</value></data>
