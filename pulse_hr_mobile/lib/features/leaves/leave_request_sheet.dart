@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -44,10 +45,34 @@ class _LeaveRequestSheetState extends ConsumerState<LeaveRequestSheet> {
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
-      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
+      setState(() => _error = _friendlyError(e, L(ref.read(localeProvider))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Map server error codes (`{ "error": "OverlappingLeave" }` and friends) to
+  /// localized messages. Falls back to the server's raw message if it looks
+  /// like a translated string already, then to a generic error.
+  String _friendlyError(Object e, L l) {
+    if (e is DioException) {
+      final data = e.response?.data;
+      final raw = (data is Map ? data['error'] : null)?.toString() ?? '';
+      switch (raw) {
+        case 'OverlappingLeave':
+          return l.isAr ? 'يوجد تداخل مع إجازة أخرى' : 'There is an overlap with another leave';
+        case 'NoWorkingDaysInRange':
+          return l.isAr ? 'الفترة المحددة لا تحتوي على أيام عمل' : 'The selected range has no working days';
+        case 'EndDateBeforeStart':
+          return l.isAr ? 'تاريخ النهاية لا يمكن أن يكون قبل تاريخ البداية' : 'End date cannot be before start date';
+        case 'InsufficientLeaveBalance':
+          return l.isAr ? 'رصيد الإجازة غير كافٍ' : 'Insufficient leave balance';
+      }
+      // Server returns localized strings via the loc[].Value path — surface them as-is.
+      if (raw.isNotEmpty && !raw.contains('Exception')) return raw;
+      return l.isAr ? 'تعذّر إرسال الطلب. حاول مرة أخرى.' : "Couldn't submit the request. Please try again.";
+    }
+    return l.isAr ? 'حدث خطأ غير متوقع' : 'An unexpected error occurred';
   }
 
   @override
