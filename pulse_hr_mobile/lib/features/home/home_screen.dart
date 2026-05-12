@@ -209,6 +209,19 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(toast)));
     }
 
+    // Phase 17: if the check-in cancelled an annual leave covering today,
+    // surface a follow-up snackbar so the user knows to file a new request
+    // if they still need it. Also invalidate the balance provider so the
+    // refunded hours show immediately on next render.
+    final annualCancel = res['annualLeaveCancelled'];
+    if (annualCancel is Map && mounted) {
+      ref.invalidate(homeBalanceProvider(DateTime.now().year));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(l.annualLeaveAutoCancelled),
+        duration: const Duration(seconds: 5),
+      ));
+    }
+
     final ext = res['extension'];
     if (ext is Map && mounted) {
       await showExtensionDialog(context, ref, ext.cast<String, dynamic>());

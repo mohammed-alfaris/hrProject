@@ -82,6 +82,7 @@ public class AttendanceController(
             },
             extension = result.Extension,
             shrinkApplied = result.ShrinkApplied,
+            annualLeaveCancelled = result.AnnualLeaveCancelled,
         });
     }
 

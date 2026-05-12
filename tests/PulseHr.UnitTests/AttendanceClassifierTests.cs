@@ -580,4 +580,100 @@ public class AttendanceClassifierTests : IDisposable
         var balanceAfter = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
         Assert.Equal(initialBalance - 0.5m, balanceAfter);     // 30 min refunded
     }
+
+    // ─── Phase 17: auto-cancel today's annual LeaveRequest on check-in ───────
+
+    private async Task<LeaveRequest> SeedAnnualLeaveAsync(DateOnly start, DateOnly end, LeaveStatus status, decimal days)
+    {
+        var annualLt = await _db.LeaveTypes.FirstAsync(t => t.Code == "ANNUAL");
+        var leave = new LeaveRequest
+        {
+            Id = Guid.NewGuid(),
+            EmployeeId = _employeeId,
+            LeaveTypeId = annualLt.Id,
+            StartDate = start,
+            EndDate = end,
+            DaysRequested = days,
+            Status = status,
+        };
+        _db.LeaveRequests.Add(leave);
+        if (status == LeaveStatus.Approved)
+        {
+            var bal = await _db.LeaveBalances
+                .FirstAsync(b => b.EmployeeId == _employeeId && b.LeaveTypeId == annualLt.Id && b.Year == start.Year);
+            bal.UsedHours += days * 8m;
+        }
+        await _db.SaveChangesAsync();
+        return leave;
+    }
+
+    [Fact]
+    public async Task Phase17_TodayAnnualLeave_CancelledOnCheckIn()
+    {
+        // Approved single-day leave covering today only. Employee shows up anyway.
+        var leave = await SeedAnnualLeaveAsync(TestDate, TestDate, LeaveStatus.Approved, 1m);
+        var initialBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+
+        var scan = await Scan(9, 0);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn, scan.Outcome);
+        Assert.NotNull(scan.AnnualLeaveCancelled);
+        Assert.Equal("cancelled", scan.AnnualLeaveCancelled!.Kind);
+        Assert.Equal(8m, scan.AnnualLeaveCancelled.RefundedHours);
+
+        var updated = await _db.LeaveRequests.FirstAsync(r => r.Id == leave.Id);
+        Assert.Equal(LeaveStatus.Cancelled, updated.Status);
+
+        var balanceAfter = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+        Assert.Equal(initialBalance - 8m, balanceAfter);
+    }
+
+    [Fact]
+    public async Task Phase17_MultiDayAnnualLeave_ShrunkToYesterday_OnCheckIn()
+    {
+        // Approved 5-day leave centered on TestDate. WorkDays mask = 31 (Sun–Thu).
+        // TestDate = 2026-05-06 (Wed). Range: 2026-05-04 (Mon) .. 2026-05-08 (Fri).
+        // Working days in full range: Mon, Tue, Wed, Thu = 4 (Fri excluded).
+        // After shrink → past portion is Mon, Tue = 2 working days; refund = 4-2 = 2 days = 16h.
+        var start = TestDate.AddDays(-2);
+        var end = TestDate.AddDays(2);
+        var leave = await SeedAnnualLeaveAsync(start, end, LeaveStatus.Approved, 4m);
+        var initialBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+
+        var scan = await Scan(9, 0);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn, scan.Outcome);
+        Assert.NotNull(scan.AnnualLeaveCancelled);
+        Assert.Equal("shrunk", scan.AnnualLeaveCancelled!.Kind);
+        Assert.Equal(16m, scan.AnnualLeaveCancelled.RefundedHours);
+
+        var updated = await _db.LeaveRequests.FirstAsync(r => r.Id == leave.Id);
+        Assert.Equal(LeaveStatus.Approved, updated.Status);
+        Assert.Equal(TestDate.AddDays(-1), updated.EndDate);
+        Assert.Equal(2m, updated.DaysRequested);
+
+        var balanceAfter = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+        Assert.Equal(initialBalance - 16m, balanceAfter);
+    }
+
+    [Fact]
+    public async Task Phase17_PendingLeave_CancelledNoRefund_OnCheckIn()
+    {
+        // Pending leave — balance was never deducted. Cancel should not refund.
+        var leave = await SeedAnnualLeaveAsync(TestDate, TestDate, LeaveStatus.PendingHr, 1m);
+        var initialBalance = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+
+        var scan = await Scan(9, 0);
+
+        Assert.Equal(AttendanceClassifierService.Outcome.CheckIn, scan.Outcome);
+        Assert.NotNull(scan.AnnualLeaveCancelled);
+        Assert.Equal("cancelled", scan.AnnualLeaveCancelled!.Kind);
+        Assert.Equal(0m, scan.AnnualLeaveCancelled.RefundedHours);
+
+        var updated = await _db.LeaveRequests.FirstAsync(r => r.Id == leave.Id);
+        Assert.Equal(LeaveStatus.Cancelled, updated.Status);
+
+        var balanceAfter = (await _db.LeaveBalances.FirstAsync(b => b.EmployeeId == _employeeId)).UsedHours;
+        Assert.Equal(initialBalance, balanceAfter);
+    }
 }

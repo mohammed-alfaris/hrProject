@@ -31,6 +31,9 @@ class L {
   String get tapToCheckIn => isAr ? 'اضغط لتسجيل الحضور' : 'Tap to check in';
   String get tapToCheckOut => isAr ? 'اضغط لتسجيل الانصراف' : 'Tap to check out';
   String checkedInAt(String time) => isAr ? 'تم تسجيل الحضور $time' : 'Checked in at $time';
+  String get annualLeaveAutoCancelled => isAr
+      ? 'تم إلغاء إجازتك السنوية لهذا اليوم. أنشئ طلباً جديداً إذا احتجت.'
+      : 'Your annual leave for today was cancelled. File a new request if needed.';
   String checkedOutAt(String time) => isAr ? 'تم تسجيل الانصراف $time' : 'Checked out at $time';
   String get alreadyCheckedOut => isAr ? 'تم تسجيل الانصراف لهذا اليوم' : 'Already checked out for today';
   String get geofenceWithin => isAr ? 'داخل النطاق' : 'Within area';

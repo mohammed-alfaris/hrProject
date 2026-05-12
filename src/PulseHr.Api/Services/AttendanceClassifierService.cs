@@ -47,7 +47,8 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         EarlyLeaveRequest? Leave,
         ExtensionInfo? Extension,
         ShrinkInfo? ShrinkApplied,
-        string? Error
+        string? Error,
+        AnnualLeaveCancelledInfo? AnnualLeaveCancelled = null
     );
 
     public record ExtensionInfo(Guid SourceRequestId, int ExtraMinutes, string SuggestedStartTime, string SuggestedEndTime, string Kind);
@@ -55,6 +56,11 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
     /// Side = "start" means leave.StartTime was pushed forward (late LEAVE_OUT scan);
     /// Side = "end"   means leave.EndTime was pulled back (early LEAVE_RETURN scan).</summary>
     public record ShrinkInfo(string Side, string NewBoundary, int MinutesRefunded);
+
+    /// <summary>Phase 17: surfaced when an annual leave was auto-cancelled or shrunk on
+    /// check-in because the employee showed up despite having an Approved/Pending leave
+    /// covering today. Mobile shows a localized snackbar.</summary>
+    public record AnnualLeaveCancelledInfo(string StartDate, string EndDate, decimal RefundedHours, string Kind);
 
     /// <summary>
     /// Classifies the scan, validates geofence (caller already validated the QR token if QR path),
@@ -138,6 +144,11 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         // so a manually-marked leave doesn't double-fire.
         if (record is null || record.CheckInAt is null)
         {
+            // Phase 17: any Approved/Pending annual leave covering today gets auto-handled
+            // first. Cancels (or shrinks past-spanning ones), refunds balance. The result is
+            // forwarded through the check-in path so the mobile can surface a notice.
+            var annualCancelled = await MaybeCancelTodayAnnualLeaveAsync(employeeId, today, employee);
+
             var morningLeave = leaves.FirstOrDefault(l =>
                 l.StartTime <= workStart!.Value && workStart!.Value < l.EndTime
                 && l.ActualInAt is null);
@@ -145,10 +156,10 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
             {
                 return await ApplyCheckInAndLeaveReturnAsync(
                     employee, geofenceBranch, morningLeave, utcNow, nowJordan,
-                    lat, lng, inRange, deviceId, ipAddress);
+                    lat, lng, inRange, deviceId, ipAddress, annualCancelled);
             }
             return await ApplyCheckInAsync(
-                employee, geofenceBranch, utcNow, lat, lng, inRange, deviceId, ipAddress);
+                employee, geofenceBranch, utcNow, lat, lng, inRange, deviceId, ipAddress, annualCancelled);
         }
 
         // ─── 4. Day open — is an upcoming leave matching this scan?
@@ -191,7 +202,8 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
 
     private async Task<ScanResult> ApplyCheckInAsync(
         Employee employee, Branch branch, DateTimeOffset now,
-        double lat, double lng, bool inRange, string? deviceId, string? ipAddress)
+        double lat, double lng, bool inRange, string? deviceId, string? ipAddress,
+        AnnualLeaveCancelledInfo? annualLeaveCancelled = null)
     {
         var record = new AttendanceRecord
         {
@@ -207,13 +219,14 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         };
         db.AttendanceRecords.Add(record);
         await db.SaveChangesAsync();
-        return new ScanResult(Outcome.CheckIn, record, null, null, null, null);
+        return new ScanResult(Outcome.CheckIn, record, null, null, null, null, annualLeaveCancelled);
     }
 
     private async Task<ScanResult> ApplyCheckInAndLeaveReturnAsync(
         Employee employee, Branch branch, EarlyLeaveRequest leave,
         DateTimeOffset now, TimeOnly nowJordan,
-        double lat, double lng, bool inRange, string? deviceId, string? ipAddress)
+        double lat, double lng, bool inRange, string? deviceId, string? ipAddress,
+        AnnualLeaveCancelledInfo? annualLeaveCancelled = null)
     {
         var record = new AttendanceRecord
         {
@@ -236,7 +249,7 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
 
         var (extension, shrink) = await ApplyReturnReconciliationAsync(leave, nowJordan);
         await db.SaveChangesAsync();
-        return new ScanResult(Outcome.CheckInAndLeaveReturn, record, leave, extension, shrink, null);
+        return new ScanResult(Outcome.CheckInAndLeaveReturn, record, leave, extension, shrink, null, annualLeaveCancelled);
     }
 
     private async Task<ScanResult> ApplyLeaveOutAsync(
@@ -255,6 +268,103 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
 
         await db.SaveChangesAsync();
         return new ScanResult(Outcome.LeaveOut, record, leave, null, shrink, null);
+    }
+
+    /// <summary>
+    /// Phase 17: if the employee has an Approved or Pending annual leave (LeaveRequest)
+    /// covering `today`, the act of checking in cancels or shrinks it and refunds the
+    /// affected days. Behavior table:
+    ///   - StartDate >= today  → full cancel; refund all DaysRequested * 8 hours if Approved.
+    ///   - StartDate &lt; today  → shrink EndDate to today − 1, recompute DaysRequested via
+    ///                            the same working-day count Phase 16 uses; refund the diff.
+    ///   - Pending statuses    → cancel (no refund — balance wasn't deducted yet).
+    /// </summary>
+    private async Task<AnnualLeaveCancelledInfo?> MaybeCancelTodayAnnualLeaveAsync(
+        Guid employeeId, DateOnly today, Employee employee)
+    {
+        var leave = await db.LeaveRequests
+            .Include(r => r.LeaveType)
+            .Where(r => r.EmployeeId == employeeId
+                     && r.StartDate <= today && today <= r.EndDate
+                     && (r.Status == LeaveStatus.Approved
+                      || r.Status == LeaveStatus.PendingManager
+                      || r.Status == LeaveStatus.PendingHr
+                      || r.Status == LeaveStatus.Pending))
+            .OrderBy(r => r.StartDate)
+            .FirstOrDefaultAsync();
+        if (leave is null) return null;
+
+        var originalStart = leave.StartDate;
+        var originalEnd = leave.EndDate;
+        var originalDays = leave.DaysRequested;
+        var wasApproved = leave.Status == LeaveStatus.Approved;
+        decimal refundedHours;
+        string kind;
+
+        if (leave.StartDate >= today)
+        {
+            // Full cancel — entire leave is today or future.
+            leave.Status = LeaveStatus.Cancelled;
+            leave.RejectionNote = (leave.RejectionNote is null ? "" : leave.RejectionNote + " | ")
+                                  + "Auto-cancelled on check-in";
+            leave.RejectedAt = DateTimeOffset.UtcNow;
+            refundedHours = wasApproved ? originalDays * 8m : 0m;
+            kind = "cancelled";
+        }
+        else
+        {
+            // Shrink the leave to the past portion. Recompute working days for the
+            // truncated range [StartDate, today-1] using the same rules as Phase 16.
+            var newEnd = today.AddDays(-1);
+            var workDaysMask = employee.Department?.WorkDays ?? 31;
+            var holidayDates = (await db.Holidays
+                .Where(h => h.Date >= leave.StartDate && h.Date <= newEnd
+                         && (h.DepartmentId == null || h.DepartmentId == employee.DepartmentId))
+                .Select(h => h.Date)
+                .ToListAsync()).ToHashSet();
+            decimal newDays = 0;
+            for (var d = leave.StartDate; d <= newEnd; d = d.AddDays(1))
+            {
+                var bit = 1 << (int)d.DayOfWeek;
+                if ((workDaysMask & bit) == 0) continue;
+                if (holidayDates.Contains(d)) continue;
+                newDays++;
+            }
+
+            if (newDays <= 0)
+            {
+                // No working days in the past portion — degrade to full cancel.
+                leave.Status = LeaveStatus.Cancelled;
+                leave.RejectionNote = (leave.RejectionNote is null ? "" : leave.RejectionNote + " | ")
+                                      + "Auto-cancelled on check-in";
+                leave.RejectedAt = DateTimeOffset.UtcNow;
+                refundedHours = wasApproved ? originalDays * 8m : 0m;
+                kind = "cancelled";
+            }
+            else
+            {
+                leave.EndDate = newEnd;
+                leave.DaysRequested = newDays;
+                refundedHours = wasApproved ? (originalDays - newDays) * 8m : 0m;
+                kind = "shrunk";
+            }
+        }
+
+        if (refundedHours > 0)
+        {
+            var year = originalStart.Year;
+            var balance = await db.LeaveBalances.FirstOrDefaultAsync(b =>
+                b.EmployeeId == employeeId && b.LeaveTypeId == leave.LeaveTypeId && b.Year == year);
+            if (balance is not null) balance.UsedHours -= refundedHours;
+        }
+
+        await db.SaveChangesAsync();
+
+        return new AnnualLeaveCancelledInfo(
+            originalStart.ToString("yyyy-MM-dd"),
+            originalEnd.ToString("yyyy-MM-dd"),
+            refundedHours,
+            kind);
     }
 
     /// <summary>
