@@ -209,25 +209,15 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(toast)));
     }
 
-    // Phase 17: if the check-in cancelled an annual leave covering today,
-    // surface a follow-up snackbar describing exactly what happened. The
-    // server tells us the kind ("cancelled" full or "shrunk" past-only),
-    // the original date range, and how many hours were refunded.
+    // Phase 17: if the check-in cancelled (or shrunk) an annual leave that
+    // covered today, surface a follow-up snackbar. One message covers both
+    // cases — "المتبقي" reads correctly whether it's today only or
+    // today + future days. Balance is invalidated so the refund shows.
     final annualCancel = res['annualLeaveCancelled'];
     if (annualCancel is Map && mounted) {
       ref.invalidate(homeBalanceProvider(DateTime.now().year));
-      final kind = annualCancel['kind'] as String?;            // "cancelled" | "shrunk"
-      final startDate = annualCancel['startDate'] as String?;
-      final endDate = annualCancel['endDate'] as String?;
-      final refundedHours = (annualCancel['refundedHours'] as num?)?.toDouble() ?? 0.0;
-      final msg = l.annualLeaveAutoCancelledDetail(
-        kind: kind ?? 'cancelled',
-        startDate: startDate ?? '',
-        endDate: endDate ?? '',
-        refundedHours: refundedHours,
-      );
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(msg),
+        content: Text(l.annualLeaveAutoCancelled),
         duration: const Duration(seconds: 6),
       ));
     }

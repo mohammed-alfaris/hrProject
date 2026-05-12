@@ -31,42 +31,13 @@ class L {
   String get tapToCheckIn => isAr ? 'اضغط لتسجيل الحضور' : 'Tap to check in';
   String get tapToCheckOut => isAr ? 'اضغط لتسجيل الانصراف' : 'Tap to check out';
   String checkedInAt(String time) => isAr ? 'تم تسجيل الحضور $time' : 'Checked in at $time';
+  /// Phase 17 — covers both full-cancel and shrink-to-past in one message,
+  /// since "المتبقي" (the remaining portion) reads correctly in both cases:
+  /// for a same-day cancel "the remaining" = today; for a shrink "the
+  /// remaining" = today + future days.
   String get annualLeaveAutoCancelled => isAr
-      ? 'تم إلغاء إجازتك السنوية لهذا اليوم. أنشئ طلباً جديداً إذا احتجت.'
-      : 'Your annual leave for today was cancelled. File a new request if needed.';
-
-  /// Phase 17 — describes exactly what happened to the annual leave after
-  /// check-in: full cancel vs shrink-to-past, with date range and refund.
-  /// Always ends with "file a new request if needed" so the user knows what
-  /// to do next.
-  String annualLeaveAutoCancelledDetail({
-    required String kind,            // "cancelled" | "shrunk"
-    required String startDate,       // "yyyy-MM-dd"
-    required String endDate,         // "yyyy-MM-dd"
-    required double refundedHours,
-  }) {
-    final hours = refundedHours == refundedHours.truncateToDouble()
-        ? refundedHours.toInt().toString()
-        : refundedHours.toStringAsFixed(1);
-    final sameDay = startDate == endDate;
-
-    if (kind == 'shrunk') {
-      // Past portion stays as taken leave; we trimmed off today + future.
-      return isAr
-          ? 'تم تقليص إجازتك السنوية لتنتهي أمس وإعادة $hours ساعة إلى رصيدك. أنشئ طلباً جديداً إذا احتجت.'
-          : 'Your annual leave was trimmed to end yesterday. $hours hours returned to your balance. File a new request if needed.';
-    }
-
-    // kind == "cancelled" — entire leave was today or all future.
-    if (sameDay) {
-      return isAr
-          ? 'تم إلغاء إجازتك السنوية لهذا اليوم وإعادة $hours ساعة إلى رصيدك. أنشئ طلباً جديداً إذا احتجت.'
-          : 'Your annual leave for today was cancelled. $hours hours returned to your balance. File a new request if needed.';
-    }
-    return isAr
-        ? 'تم إلغاء إجازتك السنوية من $startDate إلى $endDate وإعادة $hours ساعة إلى رصيدك. أنشئ طلباً جديداً إذا احتجت.'
-        : 'Your annual leave ($startDate → $endDate) was cancelled. $hours hours returned to your balance. File a new request if needed.';
-  }
+      ? 'تم إلغاء المتبقي من إجازتك، اكتب إجازة جديدة للأيام القادمة إذا احتجت.'
+      : 'The remaining portion of your leave was cancelled. File a new leave for the upcoming days if needed.';
   String checkedOutAt(String time) => isAr ? 'تم تسجيل الانصراف $time' : 'Checked out at $time';
   String get alreadyCheckedOut => isAr ? 'تم تسجيل الانصراف لهذا اليوم' : 'Already checked out for today';
   String get geofenceWithin => isAr ? 'داخل النطاق' : 'Within area';
