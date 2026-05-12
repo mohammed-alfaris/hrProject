@@ -21,11 +21,10 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
     public const int EARLY_OUT_WINDOW_MIN = 5;
     public const int LATE_OUT_WINDOW_MIN  = 5;
     public const int RETURN_TOLERANCE_MIN = 2;
-    /// <summary>How many minutes before WorkEnd the user is allowed to scan a CHECK_OUT.
-    /// Symmetric with the leave-out window above. The mobile UI hides the button until then;
-    /// this constant also lets the server reject early CHECK_OUT attempts so the policy
-    /// can't be bypassed by hitting the endpoint directly.</summary>
-    public const int CHECK_OUT_BEFORE_WORKEND_MIN = 5;
+    /// <summary>Deprecated post-Phase 17.1: regular CHECK_OUT now requires reaching
+    /// WorkEnd exactly. The 5-min grace only applies to LEAVE_OUT scans. Kept at 0
+    /// for any legacy external readers.</summary>
+    public const int CHECK_OUT_BEFORE_WORKEND_MIN = 0;
 
     public enum Outcome
     {
@@ -187,11 +186,10 @@ public class AttendanceClassifierService(PulseHrDbContext db, GeofenceService ge
         }
 
         // ─── 5. Open day, no leave context → check-out.
-        // Phase 15.1: only allow CHECK_OUT within CHECK_OUT_BEFORE_WORKEND_MIN of WorkEnd.
-        // Reject earlier attempts with TooEarlyToCheckOut so an employee can't end their day
-        // early without going through the leave system. The mobile UI also hides the button.
-        var earliestCheckOut = AddMinutes(workEnd!.Value, -CHECK_OUT_BEFORE_WORKEND_MIN);
-        if (nowJordan < earliestCheckOut)
+        // Phase 17.1: regular CHECK_OUT requires the clock to actually reach WorkEnd —
+        // no 5-min slack. The slack only applies on the leave-out side (LEAVE_OUT_WINDOW
+        // unchanged). Employees who want to leave early use a مغادرة request.
+        if (nowJordan < workEnd!.Value)
         {
             return new ScanResult(Outcome.RejectAlreadyClosed, record, null, null, null, "TooEarlyToCheckOut");
         }

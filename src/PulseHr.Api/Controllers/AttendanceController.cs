@@ -209,13 +209,11 @@ public class AttendanceController(
             state = "OnLeave";
         else state = "Working";
 
-        // Phase 15.1: derive whether the user can SCAN right now. Logic:
+        // Phase 17.1: derive whether the user can SCAN right now.
         //   NotCheckedIn / OnLeave / Done — always allow (or no-op for Done; client suppresses).
         //   Working — only allow if either:
         //     (a) an approved leave starts within the LEAVE_OUT window (5 min before StartTime), OR
-        //     (b) we're within CHECK_OUT_BEFORE_WORKEND_MIN of WorkEnd.
-        //   Otherwise the day is "in progress" and we lock the button until one of the above fires.
-        const int CHECK_OUT_BEFORE_WORKEND_MIN = 5;   // matches LEAVE_OUT window
+        //     (b) we've reached WorkEnd (no slack — the 5-min grace now only applies to leaves).
         const int LEAVE_OUT_WINDOW_MIN = 5;
         bool canScanNow = true;
         DateTimeOffset? scanAllowedAt = null;
@@ -253,9 +251,8 @@ public class AttendanceController(
                 TimeOnly? leaveOpensAt = nextLeave is null
                     ? (TimeOnly?)null
                     : SafeAddMinutes(nextLeave.StartTime, -LEAVE_OUT_WINDOW_MIN);
-                TimeOnly? workEndOpensAt = workEnd is null
-                    ? (TimeOnly?)null
-                    : SafeAddMinutes(workEnd.Value, -CHECK_OUT_BEFORE_WORKEND_MIN);
+                // Regular CHECK_OUT now requires WorkEnd exactly — no early slack.
+                TimeOnly? workEndOpensAt = workEnd;
 
                 TimeOnly? earliest = MinNullable(leaveOpensAt, workEndOpensAt);
                 if (earliest is { } e && nowJordanTime < e)
