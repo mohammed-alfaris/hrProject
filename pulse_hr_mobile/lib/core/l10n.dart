@@ -80,6 +80,7 @@ class L {
   String get pending => isAr ? 'قيد المراجعة' : 'Pending';
   String get approved => isAr ? 'مقبولة' : 'Approved';
   String get rejected => isAr ? 'مرفوضة' : 'Rejected';
+  String get cancelled => isAr ? 'ملغاة' : 'Cancelled';
 
   // Early-leave (مغادرة)
   String get earlyLeaveTabLeaves => isAr ? 'إجازات' : 'Leaves';

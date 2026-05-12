@@ -404,8 +404,14 @@ class _RequestRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = req['status'] as String;
-    final kind = status == 'Approved' ? PillKind.present : status == 'Rejected' ? PillKind.exceeded : PillKind.withinGrace;
-    final text = status == 'Approved' ? l.approved : status == 'Rejected' ? l.rejected : l.pending;
+    final PillKind kind;
+    final String text;
+    switch (status) {
+      case 'Approved':  kind = PillKind.present;  text = l.approved; break;
+      case 'Rejected':  kind = PillKind.exceeded; text = l.rejected; break;
+      case 'Cancelled': kind = PillKind.absent;   text = l.cancelled; break;
+      default:          kind = PillKind.withinGrace; text = l.pending;
+    }
     final type = req['leaveType']?['name'] ?? '';
     final start = req['startDate'] as String;
     final end = req['endDate'] as String;
