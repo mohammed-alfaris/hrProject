@@ -232,9 +232,14 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         // Auto-initialize leave balances for the current year. Mirrors the seeder
         // and the manual POST /leaves/balance/initialize/{employeeId} endpoint —
         // without this every new hire shows 0 days on the mobile app until HR
-        // remembers to call the initialize endpoint manually.
+        // remembers to call the initialize endpoint manually. Filtered to the
+        // active leave-type allowlist so legacy codes (MARRIAGE/HAJJ/UNPAID)
+        // don't get balances anymore.
         var currentYear = DateTime.UtcNow.Year;
-        var leaveTypes = await db.LeaveTypes.ToListAsync();
+        var activeCodes = new HashSet<string> { "ANNUAL", "SICK", "PATERNITY", "MATERNITY", "BEREAVEMENT" };
+        var leaveTypes = (await db.LeaveTypes.ToListAsync())
+            .Where(t => activeCodes.Contains(t.Code))
+            .ToList();
         var annualEntitlement = leaveSvc.GetAnnualEntitlement(employee.HireDate, currentYear);
         foreach (var lt in leaveTypes)
         {

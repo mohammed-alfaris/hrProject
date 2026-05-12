@@ -382,10 +382,32 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         return NoContent();
     }
 
+    /// <summary>
+    /// Active leave-type allowlist, in the order the pickers should render them.
+    /// Codes not in this list (e.g. legacy MARRIAGE/HAJJ/UNPAID) are filtered out
+    /// without a DB migration.
+    /// </summary>
+    private static readonly string[] ActiveLeaveTypeCodes =
+    {
+        "ANNUAL",       // 0 — primary
+        "SICK",         // 1 — primary
+        "PATERNITY",    // 2 — dad leave
+        "MATERNITY",    // 3 — mom leave
+        "BEREAVEMENT",  // 4 — death leave
+    };
+
     [HttpGet("types")]
     public async Task<IActionResult> GetLeaveTypes()
     {
-        var types = await db.LeaveTypes.ToListAsync();
+        var allowed = ActiveLeaveTypeCodes.ToHashSet();
+        var types = await db.LeaveTypes
+            .Where(t => allowed.Contains(t.Code))
+            .ToListAsync();
+        // Sort by the fixed display order above.
+        var order = ActiveLeaveTypeCodes
+            .Select((c, i) => (c, i))
+            .ToDictionary(x => x.c, x => x.i);
+        types = types.OrderBy(t => order[t.Code]).ToList();
         return Ok(types.Select(t => new
         {
             t.Id, t.Code,
@@ -452,7 +474,10 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         var employee = await db.Employees.FindAsync(employeeId);
         if (employee == null) return NotFound(new { error = loc["EmployeeNotFound"].Value });
 
-        var leaveTypes = await db.LeaveTypes.ToListAsync();
+        var allowed = ActiveLeaveTypeCodes.ToHashSet();
+        var leaveTypes = (await db.LeaveTypes.ToListAsync())
+            .Where(t => allowed.Contains(t.Code))
+            .ToList();
         var annualEntitlement = leaveSvc.GetAnnualEntitlement(employee.HireDate, targetYear);
 
         foreach (var lt in leaveTypes)
@@ -494,7 +519,10 @@ public class LeavesController(PulseHrDbContext db, LeaveBalanceService leaveSvc,
         var employees = await db.Employees
             .Where(e => e.Status == EmployeeStatus.Active)
             .ToListAsync();
-        var leaveTypes = await db.LeaveTypes.ToListAsync();
+        var allowed = ActiveLeaveTypeCodes.ToHashSet();
+        var leaveTypes = (await db.LeaveTypes.ToListAsync())
+            .Where(t => allowed.Contains(t.Code))
+            .ToList();
 
         var existing = await db.LeaveBalances
             .Where(b => b.Year == targetYear)

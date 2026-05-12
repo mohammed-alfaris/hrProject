@@ -225,12 +225,12 @@ public static class DbSeeder
     public static async Task BackfillLeaveTypesAsync(PulseHrDbContext db)
     {
         var existing = (await db.LeaveTypes.Select(l => l.Code).ToListAsync()).ToHashSet();
+        // Only the active leave types — MARRIAGE/HAJJ/UNPAID dropped post-Phase 17.
         var seed = new[]
         {
             ("PATERNITY",   "إجازة أبوة",  "Paternity Leave",   true,  3,  (int?)null),
+            ("MATERNITY",   "إجازة أمومة", "Maternity Leave",   true,  70, (int?)null),
             ("BEREAVEMENT", "إجازة وفاة", "Bereavement Leave", true,  3,  (int?)null),
-            ("MARRIAGE",    "إجازة زواج", "Marriage Leave",    true,  3,  (int?)null),
-            ("HAJJ",        "إجازة حج",   "Hajj Leave",        true,  14, (int?)null),
         };
         var added = 0;
         foreach (var (code, ar, en, paid, max, half) in seed)
@@ -329,15 +329,13 @@ public static class DbSeeder
         var jtOpsMgr = new JobTitle { Id = Guid.NewGuid(), NameAr = "مدير العمليات", NameEn = "Operations Manager", DepartmentId = deptOps.Id };
         db.JobTitles.AddRange(jtHrMgr, jtHrSpec, jtDev, jtSrDev, jtAcct, jtOpsMgr);
 
+        // Active leave types, display order: Annual / Sick first, then Dad / Mom / Death.
         var ltAnnual = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "ANNUAL", NameAr = "إجازة سنوية", NameEn = "Annual Leave", IsPaid = true, MaxDays = 21 };
         var ltSick = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "SICK", NameAr = "إجازة مرضية", NameEn = "Sick Leave", IsPaid = true, MaxDays = 14, HalfPayAfterDays = 14 };
-        var ltMaternity = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "MATERNITY", NameAr = "إجازة أمومة", NameEn = "Maternity Leave", IsPaid = true, MaxDays = 70 };
         var ltPaternity = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "PATERNITY", NameAr = "إجازة أبوة", NameEn = "Paternity Leave", IsPaid = true, MaxDays = 3 };
+        var ltMaternity = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "MATERNITY", NameAr = "إجازة أمومة", NameEn = "Maternity Leave", IsPaid = true, MaxDays = 70 };
         var ltBereavement = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "BEREAVEMENT", NameAr = "إجازة وفاة", NameEn = "Bereavement Leave", IsPaid = true, MaxDays = 3 };
-        var ltMarriage = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "MARRIAGE", NameAr = "إجازة زواج", NameEn = "Marriage Leave", IsPaid = true, MaxDays = 3 };
-        var ltHajj = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "HAJJ", NameAr = "إجازة حج", NameEn = "Hajj Leave", IsPaid = true, MaxDays = 14 };
-        var ltUnpaid = new LeaveTypeEntity { Id = Guid.NewGuid(), Code = "UNPAID", NameAr = "إجازة بدون راتب", NameEn = "Unpaid Leave", IsPaid = false, MaxDays = 30 };
-        db.LeaveTypes.AddRange(ltAnnual, ltSick, ltMaternity, ltPaternity, ltBereavement, ltMarriage, ltHajj, ltUnpaid);
+        db.LeaveTypes.AddRange(ltAnnual, ltSick, ltPaternity, ltMaternity, ltBereavement);
 
         foreach (var yr in new[] { 2024, 2025, 2026 })
         {
