@@ -619,8 +619,23 @@ public static class AttendanceMath
             var inJ = l.ActualInAt.Value.ToOffset(TimeSpan.FromHours(3));
             var inT = TimeOnly.FromTimeSpan(inJ.TimeOfDay);
             var over = Signed(inT, l.EndTime);
-            if (over > AttendanceClassifierService.RETURN_TOLERANCE_MIN)
-                leaveOverrun += over;
+            if (over <= AttendanceClassifierService.RETURN_TOLERANCE_MIN) continue;
+
+            // Phase 17.2: if any OTHER approved leave covers part of [l.EndTime, ActualInAt],
+            // those minutes are accounted for — the user filed an extension مغادرة that
+            // absorbs the late return. Subtract the overlap before charging overrun.
+            var overrunStartMin = l.EndTime.Hour * 60 + l.EndTime.Minute;
+            var overrunEndMin   = inT.Hour * 60 + inT.Minute;
+            var covered = 0;
+            foreach (var other in leaves)
+            {
+                if (other == l) continue;
+                var oStart = other.StartTime.Hour * 60 + other.StartTime.Minute;
+                var oEnd   = other.EndTime.Hour * 60 + other.EndTime.Minute;
+                var overlap = Math.Max(0, Math.Min(oEnd, overrunEndMin) - Math.Max(oStart, overrunStartMin));
+                covered += overlap;
+            }
+            leaveOverrun += Math.Max(0, over - covered);
         }
 
         return new(late, early, leaveOverrun, late + early + leaveOverrun);

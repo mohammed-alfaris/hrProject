@@ -296,6 +296,29 @@ public class AttendanceClassifierTests : IDisposable
         Assert.Equal(30, m.Effective);
     }
 
+    // ─── Phase 17.2: late return with an approved extension leave → no overrun ─
+
+    [Fact]
+    public async Task LateReturn_WithApprovedExtensionLeave_NoOverrun()
+    {
+        // Original leave 13:00–14:00. User returns at 14:30, then a follow-up مغادرة
+        // 14:00–14:30 is approved (the "extension"). The 30 min of late return are
+        // covered by the extension and should NOT count as missing.
+        await SeedApprovedLeaveAsync(new TimeOnly(13, 0), new TimeOnly(14, 0));
+        await SeedApprovedLeaveAsync(new TimeOnly(14, 0), new TimeOnly(14, 30));
+
+        await Scan(9, 0);
+        await Scan(13, 0);
+        await Scan(14, 30);   // late return on the first leave
+        await Scan(17, 0);
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Late);
+        Assert.Equal(0, m.Early);
+        Assert.Equal(0, m.LeaveOverrun);   // covered by the second leave
+        Assert.Equal(0, m.Effective);
+    }
+
     // ─── Scenario 8: Early return → silent shrink ────────────────────────────
 
     [Fact]
