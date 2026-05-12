@@ -34,6 +34,39 @@ class L {
   String get annualLeaveAutoCancelled => isAr
       ? 'تم إلغاء إجازتك السنوية لهذا اليوم. أنشئ طلباً جديداً إذا احتجت.'
       : 'Your annual leave for today was cancelled. File a new request if needed.';
+
+  /// Phase 17 — describes exactly what happened to the annual leave after
+  /// check-in: full cancel vs shrink-to-past, with date range and refund.
+  /// Always ends with "file a new request if needed" so the user knows what
+  /// to do next.
+  String annualLeaveAutoCancelledDetail({
+    required String kind,            // "cancelled" | "shrunk"
+    required String startDate,       // "yyyy-MM-dd"
+    required String endDate,         // "yyyy-MM-dd"
+    required double refundedHours,
+  }) {
+    final hours = refundedHours == refundedHours.truncateToDouble()
+        ? refundedHours.toInt().toString()
+        : refundedHours.toStringAsFixed(1);
+    final sameDay = startDate == endDate;
+
+    if (kind == 'shrunk') {
+      // Past portion stays as taken leave; we trimmed off today + future.
+      return isAr
+          ? 'تم تقليص إجازتك السنوية لتنتهي أمس وإعادة $hours ساعة إلى رصيدك. أنشئ طلباً جديداً إذا احتجت.'
+          : 'Your annual leave was trimmed to end yesterday. $hours hours returned to your balance. File a new request if needed.';
+    }
+
+    // kind == "cancelled" — entire leave was today or all future.
+    if (sameDay) {
+      return isAr
+          ? 'تم إلغاء إجازتك السنوية لهذا اليوم وإعادة $hours ساعة إلى رصيدك. أنشئ طلباً جديداً إذا احتجت.'
+          : 'Your annual leave for today was cancelled. $hours hours returned to your balance. File a new request if needed.';
+    }
+    return isAr
+        ? 'تم إلغاء إجازتك السنوية من $startDate إلى $endDate وإعادة $hours ساعة إلى رصيدك. أنشئ طلباً جديداً إذا احتجت.'
+        : 'Your annual leave ($startDate → $endDate) was cancelled. $hours hours returned to your balance. File a new request if needed.';
+  }
   String checkedOutAt(String time) => isAr ? 'تم تسجيل الانصراف $time' : 'Checked out at $time';
   String get alreadyCheckedOut => isAr ? 'تم تسجيل الانصراف لهذا اليوم' : 'Already checked out for today';
   String get geofenceWithin => isAr ? 'داخل النطاق' : 'Within area';
