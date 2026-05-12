@@ -219,10 +219,24 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(l.isAr ? 'تم إلغاء الإجازة' : 'Leave cancelled'),
-          content: Text(l.annualLeaveAutoCancelled),
+          title: Text(
+            l.isAr ? 'تم إلغاء الإجازة' : 'Leave cancelled',
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            textAlign: TextAlign.center,
+          ),
+          content: Text(
+            l.annualLeaveAutoCancelled,
+            style: const TextStyle(fontSize: 17, height: 1.45),
+            textAlign: TextAlign.center,
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actionsPadding: const EdgeInsets.only(bottom: 16),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 10),
+                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
               onPressed: () => Navigator.of(ctx).pop(),
               child: Text(l.isAr ? 'حسناً' : 'OK'),
             ),
