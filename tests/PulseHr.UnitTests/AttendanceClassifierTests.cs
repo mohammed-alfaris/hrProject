@@ -296,6 +296,30 @@ public class AttendanceClassifierTests : IDisposable
         Assert.Equal(30, m.Effective);
     }
 
+    // ─── Phase 17.3: late arrival from morning boundary, covered by extension ─
+
+    [Fact]
+    public async Task MorningBoundaryLate_WithExtensionLeave_NoLate()
+    {
+        // WorkStart = 09:00. Morning leave 09:00–09:30 covers WorkStart. Employee
+        // arrives 09:54 (24 min after the leave ended). Extension leave 09:30–09:54
+        // gets approved. The 24-min "late" period must be absorbed by the extension
+        // — final Effective = 0.
+        await SeedApprovedLeaveAsync(new TimeOnly(9, 0), new TimeOnly(9, 30));
+        await SeedApprovedLeaveAsync(new TimeOnly(9, 30), new TimeOnly(9, 54));
+
+        // First scan at 09:54 — triggers CheckInAndLeaveReturn against the morning
+        // boundary leave with a 24-min late delta. The extension is already approved.
+        await Scan(9, 54);
+        await Scan(17, 0);   // normal checkout
+
+        var m = await ComputeMissingAsync();
+        Assert.Equal(0, m.Late);          // extension covers the gap
+        Assert.Equal(0, m.Early);
+        Assert.Equal(0, m.LeaveOverrun);
+        Assert.Equal(0, m.Effective);
+    }
+
     // ─── Phase 17.2: late return with an approved extension leave → no overrun ─
 
     [Fact]

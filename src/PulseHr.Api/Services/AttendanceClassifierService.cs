@@ -605,6 +605,20 @@ public static class AttendanceMath
             ? Math.Max(0, Signed(effectiveEnd, checkOutTime.Value))
             : 0;
 
+        // Phase 17.3: any approved leave covering part of the late or early window
+        // absorbs that overlap. Example: morning boundary leave 09:00–09:30 + extension
+        // leave 09:30–09:54 + CheckIn at 09:54 → late was 24 min but the extension
+        // covers all of it. Skip the boundary leave that already shifted effective_start
+        // / effective_end so we don't double-count.
+        if (late > 0)
+        {
+            late = Math.Max(0, late - CoverageMinutes(leaves, effectiveStart, checkInTime, exclude: morningLeave));
+        }
+        if (early > 0 && checkOutTime.HasValue)
+        {
+            early = Math.Max(0, early - CoverageMinutes(leaves, checkOutTime.Value, effectiveEnd, exclude: eveningLeave));
+        }
+
         // Phase 15: 5-min early-out window applies to evening boundary leaves.
         // If we closed the day within 5 min of an evening leave's StartTime, the
         // small slack is absorbed (matches the policy: "5 min before don't count").
@@ -621,24 +635,32 @@ public static class AttendanceMath
             var over = Signed(inT, l.EndTime);
             if (over <= AttendanceClassifierService.RETURN_TOLERANCE_MIN) continue;
 
-            // Phase 17.2: if any OTHER approved leave covers part of [l.EndTime, ActualInAt],
-            // those minutes are accounted for — the user filed an extension مغادرة that
-            // absorbs the late return. Subtract the overlap before charging overrun.
-            var overrunStartMin = l.EndTime.Hour * 60 + l.EndTime.Minute;
-            var overrunEndMin   = inT.Hour * 60 + inT.Minute;
-            var covered = 0;
-            foreach (var other in leaves)
-            {
-                if (other == l) continue;
-                var oStart = other.StartTime.Hour * 60 + other.StartTime.Minute;
-                var oEnd   = other.EndTime.Hour * 60 + other.EndTime.Minute;
-                var overlap = Math.Max(0, Math.Min(oEnd, overrunEndMin) - Math.Max(oStart, overrunStartMin));
-                covered += overlap;
-            }
+            // Phase 17.2: an extension leave covering [l.EndTime, ActualInAt] absorbs the overrun.
+            var covered = CoverageMinutes(leaves, l.EndTime, inT, exclude: l);
             leaveOverrun += Math.Max(0, over - covered);
         }
 
         return new(late, early, leaveOverrun, late + early + leaveOverrun);
+    }
+
+    /// <summary>Total minutes inside [windowStart, windowEnd) covered by any leave in
+    /// `pool` except `exclude`. Both `pool` and the window are in Jordan local time.</summary>
+    private static int CoverageMinutes(
+        IEnumerable<EarlyLeaveRequest> pool, TimeOnly windowStart, TimeOnly windowEnd,
+        EarlyLeaveRequest? exclude)
+    {
+        var winStart = windowStart.Hour * 60 + windowStart.Minute;
+        var winEnd   = windowEnd.Hour * 60 + windowEnd.Minute;
+        if (winEnd <= winStart) return 0;
+        var total = 0;
+        foreach (var l in pool)
+        {
+            if (l == exclude) continue;
+            var lStart = l.StartTime.Hour * 60 + l.StartTime.Minute;
+            var lEnd   = l.EndTime.Hour * 60 + l.EndTime.Minute;
+            total += Math.Max(0, Math.Min(lEnd, winEnd) - Math.Max(lStart, winStart));
+        }
+        return total;
     }
 
     private static int Signed(TimeOnly later, TimeOnly earlier) =>
