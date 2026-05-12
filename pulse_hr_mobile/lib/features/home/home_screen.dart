@@ -210,16 +210,25 @@ class _CheckInCardState extends ConsumerState<_CheckInCard> {
     }
 
     // Phase 17: if the check-in cancelled (or shrunk) an annual leave that
-    // covered today, surface a follow-up snackbar. One message covers both
-    // cases — "المتبقي" reads correctly whether it's today only or
-    // today + future days. Balance is invalidated so the refund shows.
+    // covered today, surface a popup so the user can't miss it. One message
+    // covers both cases — "المتبقي" reads correctly whether it's today only
+    // or today + future days. Balance is invalidated so the refund shows.
     final annualCancel = res['annualLeaveCancelled'];
     if (annualCancel is Map && mounted) {
       ref.invalidate(homeBalanceProvider(DateTime.now().year));
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(l.annualLeaveAutoCancelled),
-        duration: const Duration(seconds: 6),
-      ));
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(l.isAr ? 'تم إلغاء الإجازة' : 'Leave cancelled'),
+          content: Text(l.annualLeaveAutoCancelled),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l.isAr ? 'حسناً' : 'OK'),
+            ),
+          ],
+        ),
+      );
     }
 
     final ext = res['extension'];
