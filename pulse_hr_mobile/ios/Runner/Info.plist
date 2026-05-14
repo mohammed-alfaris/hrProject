@@ -26,6 +26,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>PulseHR uses the camera to scan the kiosk QR code for attendance check-in and check-out.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -49,6 +55,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
@@ -66,11 +76,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>PulseHR uses the camera to scan the kiosk QR code for attendance check-in and check-out.</string>
 </dict>
 </plist>

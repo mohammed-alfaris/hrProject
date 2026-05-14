@@ -46,7 +46,30 @@ class PushService {
         return;
       }
 
-      // 2. Fetch + send the token.
+      // 2. On iOS, wait for APNS token (may take a moment after launch).
+      if (Platform.isIOS) {
+        String? apnsToken = await FirebaseMessaging.instance.getAPNSToken();
+        if (apnsToken == null) {
+          debugPrint('APNS token not available immediately, waiting...');
+          // Retry with exponential backoff: 500ms, 1s, 2s
+          for (final delay in [500, 1000, 2000]) {
+            await Future.delayed(Duration(milliseconds: delay));
+            apnsToken = await FirebaseMessaging.instance.getAPNSToken();
+            if (apnsToken != null) {
+              debugPrint('APNS token retrieved after ${delay}ms');
+              break;
+            }
+          }
+          if (apnsToken == null) {
+            debugPrint('APNS token still not available — deferring to background refresh');
+            // Set up listener for when token becomes available
+            _setupAPNSListener(dio);
+            return;
+          }
+        }
+      }
+
+      // 3. Fetch + send the token.
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null) {
         debugPrint('FCM getToken returned null');
@@ -54,10 +77,10 @@ class PushService {
       }
       await _postToken(dio, token);
 
-      // 3. Re-register on rotation.
+      // 4. Re-register on rotation.
       FirebaseMessaging.instance.onTokenRefresh.listen((t) => _postToken(dio, t));
 
-      // 4. Foreground messages → show via local notifications plugin so the
+      // 5. Foreground messages → show via local notifications plugin so the
       //    user actually sees something (FCM by itself doesn't display while
       //    the app is in focus).
       await _ensureLocalReady();
@@ -77,6 +100,42 @@ class PushService {
     } catch (e) {
       debugPrint('POST /me/device-tokens failed: $e');
     }
+  }
+
+  /// On iOS, if APNS token isn't available at launch, poll for it periodically.
+  static void _setupAPNSListener(Dio dio) {
+    var attempts = 0;
+    const maxAttempts = 10;
+    
+    Future<void> checkAndRegister() async {
+      if (attempts >= maxAttempts) {
+        debugPrint('APNS token check abandoned after $maxAttempts attempts');
+        return;
+      }
+      attempts++;
+      
+      try {
+        final apnsToken = await FirebaseMessaging.instance.getAPNSToken();
+        if (apnsToken != null) {
+          debugPrint('APNS token available on attempt $attempts, registering FCM token');
+          final fcmToken = await FirebaseMessaging.instance.getToken();
+          if (fcmToken != null) {
+            await _postToken(dio, fcmToken);
+            FirebaseMessaging.instance.onTokenRefresh.listen((t) => _postToken(dio, t));
+            await _ensureLocalReady();
+            FirebaseMessaging.onMessage.listen(_showForeground);
+          }
+        } else {
+          // Retry with increasing delays: 5s, 10s, 15s, etc.
+          Future.delayed(Duration(seconds: 5 * attempts), checkAndRegister);
+        }
+      } catch (e) {
+        debugPrint('APNS token check failed: $e');
+        Future.delayed(Duration(seconds: 5 * attempts), checkAndRegister);
+      }
+    }
+    
+    checkAndRegister();
   }
 
   static Future<void> _ensureLocalReady() async {
