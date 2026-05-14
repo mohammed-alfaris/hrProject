@@ -47,8 +47,9 @@ public class NotificationService(
                     ["bodyAr"] = payload.BodyAr ?? "",
                     ["bodyEn"] = payload.BodyEn ?? "",
                     ["url"] = payload.Url ?? "",
+                    ["imageUrl"] = payload.ImageUrl ?? "",
                 };
-                await push.SendToUserAsync(uid, payload.TitleEn, payload.BodyEn ?? "", data, ct);
+                await push.SendToUserAsync(uid, payload.TitleEn, payload.BodyEn ?? "", data, payload.ImageUrl, ct);
             }
         }
         catch (Exception ex)

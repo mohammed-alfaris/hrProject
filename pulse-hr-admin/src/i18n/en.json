@@ -12,10 +12,32 @@
     "reports": "Reports",
     "departments": "Departments",
     "users": "Users",
+    "notifications": "Notifications",
     "settings": "Settings",
     "logout": "Logout",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar"
+  },
+  "notificationsAdmin": {
+    "title": "Send Notification",
+    "subtitle": "Push a custom message to selected employees",
+    "compose": "Compose",
+    "titleAr": "Title (Arabic)",
+    "titleEn": "Title (English)",
+    "bodyAr": "Body (Arabic)",
+    "bodyEn": "Body (English)",
+    "imageUrl": "Image URL (optional)",
+    "toAllActive": "Send to all active employees",
+    "pickedCount": "{{count}} employee(s) selected",
+    "send": "Send",
+    "togglePage": "Toggle page",
+    "allDepts": "All departments",
+    "noEmployees": "No employees match",
+    "col": {
+      "employee": "Employee",
+      "code": "Code",
+      "department": "Department"
+    }
   },
   "auth": {
     "login": "Sign In",

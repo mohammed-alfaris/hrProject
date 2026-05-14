@@ -22,6 +22,7 @@ import { ReportsPage } from './features/reports/pages/ReportsPage'
 import { DepartmentsPage } from './features/departments/pages/DepartmentsPage'
 import { UsersPage } from './features/users/pages/UsersPage'
 import { KioskPage } from './features/kiosk/pages/KioskPage'
+import { SendNotificationPage } from './features/notifications/pages/SendNotificationPage'
 
 // Roles allowed into the admin web at all. Employees + Managers don't have admin access here —
 // they use the mobile app. They land on /no-admin-access after logging in.
@@ -95,6 +96,7 @@ export default function App() {
           <Route path="reports" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><ReportsPage /></RoleRoute>} />
           <Route path="departments" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><DepartmentsPage /></RoleRoute>} />
           <Route path="users" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin', 'ReadOnlyAdmin']}><UsersPage /></RoleRoute>} />
+          <Route path="notifications" element={<RoleRoute allow={['SuperAdmin', 'HRAdmin']}><SendNotificationPage /></RoleRoute>} />
           <Route path="settings" element={<DashboardPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

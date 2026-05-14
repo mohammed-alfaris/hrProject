@@ -12,6 +12,7 @@ public class NotificationPayload
     public string? BodyAr { get; set; }
     public string? BodyEn { get; set; }
     public string? Url { get; set; }
+    public string? ImageUrl { get; set; }      // optional banner image shown by FCM
     public string? EmailTo { get; set; }       // optional out-of-band email recipient
 }
 

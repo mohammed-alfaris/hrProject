@@ -68,7 +68,7 @@ public class FcmPushSender : IPushSender
         }
     }
 
-    public async Task SendToUserAsync(Guid userId, string title, string body, IDictionary<string, string>? data = null, CancellationToken ct = default)
+    public async Task SendToUserAsync(Guid userId, string title, string body, IDictionary<string, string>? data = null, string? imageUrl = null, CancellationToken ct = default)
     {
         if (!_ready) return;
 
@@ -82,12 +82,27 @@ public class FcmPushSender : IPushSender
         var message = new MulticastMessage
         {
             Tokens = tokens,
-            Notification = new Notification { Title = title, Body = body },
+            Notification = new Notification
+            {
+                Title = title,
+                Body = body,
+                ImageUrl = imageUrl,
+            },
             Data = data?.ToDictionary(kv => kv.Key, kv => kv.Value),
-            Android = new AndroidConfig { Priority = Priority.High },
+            Android = new AndroidConfig
+            {
+                Priority = Priority.High,
+                Notification = imageUrl is null ? null : new AndroidNotification { ImageUrl = imageUrl },
+            },
             Apns = new ApnsConfig
             {
-                Aps = new Aps { Sound = "default", ContentAvailable = true },
+                Aps = new Aps
+                {
+                    Sound = "default",
+                    ContentAvailable = true,
+                    MutableContent = imageUrl is not null,  // required for iOS notification-service-extension to render the image
+                },
+                FcmOptions = imageUrl is null ? null : new ApnsFcmOptions { ImageUrl = imageUrl },
             },
         };
 
@@ -133,7 +148,7 @@ public class ConsolePushSender : IPushSender
     private readonly ILogger<ConsolePushSender> _log;
     public ConsolePushSender(ILogger<ConsolePushSender> log) => _log = log;
 
-    public Task SendToUserAsync(Guid userId, string title, string body, IDictionary<string, string>? data = null, CancellationToken ct = default)
+    public Task SendToUserAsync(Guid userId, string title, string body, IDictionary<string, string>? data = null, string? imageUrl = null, CancellationToken ct = default)
     {
         _log.LogInformation("[push-stub] {UserId} → {Title}: {Body}", userId, title, body);
         return Task.CompletedTask;

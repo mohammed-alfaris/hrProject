@@ -13,6 +13,7 @@ export const ROUTES = {
   REPORTS: '/reports',
   DEPARTMENTS: '/departments',
   USERS: '/users',
+  NOTIFICATIONS: '/notifications',
   FORGOT_PASSWORD: '/forgot-password',
   RESET_PASSWORD: '/reset-password',
   SETTINGS: '/settings',

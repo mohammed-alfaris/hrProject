@@ -2,6 +2,9 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using PulseHr.Application.Notifications;
+using PulseHr.Domain.Entities;
+using PulseHr.Domain.Enums;
 using PulseHr.Infrastructure.Persistence;
 
 namespace PulseHr.Api.Controllers;
@@ -9,7 +12,9 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/notifications")]
 [Authorize]
-public class NotificationsController(PulseHrDbContext db) : ControllerBase
+public class NotificationsController(
+    PulseHrDbContext db,
+    INotificationService notify) : ControllerBase
 {
     private Guid? CurrentUserId()
     {
@@ -70,5 +75,56 @@ public class NotificationsController(PulseHrDbContext db) : ControllerBase
                 .SetProperty(n => n.IsRead, true)
                 .SetProperty(n => n.ReadAt, DateTimeOffset.UtcNow));
         return NoContent();
+    }
+
+    public record BroadcastRequest(
+        string TitleAr, string TitleEn,
+        string? BodyAr, string? BodyEn,
+        string? ImageUrl,
+        Guid[]? EmployeeIds);     // null OR empty array → send to ALL Active employees
+
+    /// <summary>Admin tool: send a custom notification to a chosen set of
+    /// employees (or all). Each recipient gets one Notification row, one push,
+    /// and an entry in the mobile inbox. Title/body are stored bilingually;
+    /// the receiver sees the locale they're currently using.</summary>
+    [HttpPost("broadcast")]
+    [Authorize(Roles = "SuperAdmin,HRAdmin")]
+    public async Task<IActionResult> Broadcast([FromBody] BroadcastRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.TitleAr) && string.IsNullOrWhiteSpace(req.TitleEn))
+            return BadRequest(new { error = "TitleRequired" });
+
+        // Resolve recipient AppUser IDs from the picked employee IDs (or all Active).
+        var employeeQuery = db.Employees.Where(e => e.Status == EmployeeStatus.Active);
+        if (req.EmployeeIds is { Length: > 0 })
+            employeeQuery = employeeQuery.Where(e => req.EmployeeIds.Contains(e.Id));
+
+        var pickedEmpIds = await employeeQuery.Select(e => e.Id).ToListAsync();
+        if (pickedEmpIds.Count == 0)
+            return BadRequest(new { error = "NoRecipients" });
+
+        var userIds = await db.AppUsers
+            .Where(u => u.EmployeeId != null && pickedEmpIds.Contains(u.EmployeeId.Value))
+            .Select(u => u.Id)
+            .ToListAsync();
+
+        var sent = 0;
+        foreach (var uid in userIds)
+        {
+            await notify.NotifyAsync(new NotificationPayload
+            {
+                UserId = uid,
+                Kind = NotificationKind.Other,
+                TitleAr = string.IsNullOrWhiteSpace(req.TitleAr) ? req.TitleEn : req.TitleAr,
+                TitleEn = string.IsNullOrWhiteSpace(req.TitleEn) ? req.TitleAr : req.TitleEn,
+                BodyAr = req.BodyAr,
+                BodyEn = req.BodyEn,
+                ImageUrl = string.IsNullOrWhiteSpace(req.ImageUrl) ? null : req.ImageUrl,
+                Url = "/notifications",
+            });
+            sent++;
+        }
+
+        return Ok(new { recipients = userIds.Count, employees = pickedEmpIds.Count, sent });
     }
 }

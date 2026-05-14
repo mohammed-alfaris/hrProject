@@ -28,6 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'reports',        icon: 'bar_chart',       path: ROUTES.REPORTS,        roles: ADMIN },
   { key: 'departments',    icon: 'corporate_fare',  path: ROUTES.DEPARTMENTS,    roles: ADMIN },
   { key: 'users',          icon: 'manage_accounts', path: ROUTES.USERS,          roles: ADMIN },
+  { key: 'notifications',  icon: 'notifications',   path: ROUTES.NOTIFICATIONS,  roles: ADMIN },
 ]
 
 export function SideNav() {

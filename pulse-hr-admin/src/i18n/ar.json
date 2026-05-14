@@ -12,10 +12,32 @@
     "reports": "التقارير",
     "departments": "الأقسام",
     "users": "المستخدمون",
+    "notifications": "الإشعارات",
     "settings": "الإعدادات",
     "logout": "تسجيل الخروج",
     "collapse": "طي الشريط الجانبي",
     "expand": "توسيع الشريط الجانبي"
+  },
+  "notificationsAdmin": {
+    "title": "إرسال إشعار",
+    "subtitle": "أرسل رسالة مخصصة للموظفين المحددين",
+    "compose": "إنشاء الإشعار",
+    "titleAr": "العنوان (عربي)",
+    "titleEn": "العنوان (إنجليزي)",
+    "bodyAr": "النص (عربي)",
+    "bodyEn": "النص (إنجليزي)",
+    "imageUrl": "رابط الصورة (اختياري)",
+    "toAllActive": "إرسال لجميع الموظفين النشطين",
+    "pickedCount": "{{count}} موظف محدد",
+    "send": "إرسال",
+    "togglePage": "تبديل الصفحة",
+    "allDepts": "كل الأقسام",
+    "noEmployees": "لا يوجد موظفون مطابقون",
+    "col": {
+      "employee": "الموظف",
+      "code": "الرمز",
+      "department": "القسم"
+    }
   },
   "auth": {
     "login": "تسجيل الدخول",
