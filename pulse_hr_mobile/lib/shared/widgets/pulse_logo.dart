@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 class PulseLogo extends StatelessWidget {
   final double size;
@@ -7,6 +6,11 @@ class PulseLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SvgPicture.asset('assets/logo.svg', width: size, height: size);
+    return Image.asset(
+      'assets/logo.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+    );
   }
 }

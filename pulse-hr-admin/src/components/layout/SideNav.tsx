@@ -61,7 +61,7 @@ export function SideNav() {
           className={`flex items-center gap-2.5 ${collapsed ? 'justify-center' : ''}`}
           title={collapsed ? 'PulseHR' : undefined}
         >
-          <img src="/logo.svg" alt="PulseHR" className="w-9 h-9 flex-shrink-0" />
+          <img src="/logo.png" alt="PulseHR" className="w-9 h-9 flex-shrink-0 object-contain" />
           {!collapsed && <span className="font-bold text-on-surface text-base">PulseHR</span>}
         </NavLink>
       </div>
