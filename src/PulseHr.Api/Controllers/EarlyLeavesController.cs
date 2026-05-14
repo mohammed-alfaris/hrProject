@@ -19,7 +19,10 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/early-leaves")]
 [Authorize]
-public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) : ControllerBase
+public class EarlyLeavesController(
+    PulseHrDbContext db,
+    IConfiguration config,
+    PulseHr.Application.Notifications.INotificationService notify) : ControllerBase
 {
     private const int MaxMinutesPerRequest = 180;
     private int MaxMinutesPerMonth => int.TryParse(config["Leaves:MaxEarlyLeaveMinutesPerMonth"], out var v) && v > 0 ? v : 540;
@@ -100,6 +103,52 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         if (isTopOfChain)
             await ApplyApprovalEffectsAsync(entity);
         await db.SaveChangesAsync();
+
+        // Notifications:
+        //   - Auto-approved (top of chain): tell the requester (themselves).
+        //   - PendingManager: tell the manager.
+        //   - PendingHr: broadcast to HR (no specific manager).
+        if (entity.Status == EarlyLeaveStatus.Approved)
+        {
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = userId,
+                Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveApproved,
+                TitleAr = "تمت الموافقة على مغادرتك",
+                TitleEn = "Your مغادرة was approved",
+                Url = "/leaves",
+            });
+        }
+        else if (entity.Status == EarlyLeaveStatus.PendingManager && employee.ManagerId != null)
+        {
+            var managerUserId = await db.AppUsers
+                .Where(u => u.EmployeeId == employee.ManagerId)
+                .Select(u => (Guid?)u.Id)
+                .FirstOrDefaultAsync();
+            if (managerUserId != null)
+            {
+                await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+                {
+                    UserId = managerUserId,
+                    Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveRequested,
+                    TitleAr = "طلب مغادرة جديد بانتظار موافقتك",
+                    TitleEn = "A new مغادرة request is awaiting your approval",
+                    Url = "/leaves",
+                });
+            }
+        }
+        else if (entity.Status == EarlyLeaveStatus.PendingHr)
+        {
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                Role = "SuperAdmin",
+                Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveRequested,
+                TitleAr = "طلب مغادرة بانتظار موافقة الإدارة",
+                TitleEn = "مغادرة request awaiting HR approval",
+                Url = "/leaves",
+            });
+        }
+
         return Created($"/api/v1/early-leaves/requests/{entity.Id}", Project(entity, employee));
     }
 
@@ -225,12 +274,16 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         var req = await db.EarlyLeaveRequests.Include(x => x.Employee).FirstOrDefaultAsync(x => x.Id == id);
         if (req == null) return NotFound();
 
+        var movedToPendingHr = false;
+        var fullyApproved = false;
+
         if (req.Status == EarlyLeaveStatus.PendingManager)
         {
             // Only the assigned manager can approve this step
             if (myEmployeeId == null || req.ManagerId != myEmployeeId) return Forbid();
             req.Status = EarlyLeaveStatus.PendingHr;
             req.ManagerApprovedAt = DateTimeOffset.UtcNow;
+            movedToPendingHr = true;
         }
         else if (req.Status == EarlyLeaveStatus.PendingHr)
         {
@@ -239,6 +292,7 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
             req.Status = EarlyLeaveStatus.Approved;
             req.HrApprovedByUserId = userId;
             req.HrApprovedAt = DateTimeOffset.UtcNow;
+            fullyApproved = true;
         }
         else
         {
@@ -246,6 +300,39 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         }
 
         await db.SaveChangesAsync();
+
+        if (movedToPendingHr)
+        {
+            // Manager approved → ping HR for the final step.
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                Role = "SuperAdmin",
+                Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveRequested,
+                TitleAr = "طلب مغادرة بانتظار موافقة الإدارة",
+                TitleEn = "مغادرة request awaiting HR approval",
+                Url = "/leaves",
+            });
+        }
+        else if (fullyApproved)
+        {
+            // HR approved → tell the requester.
+            var requesterUserId = await db.AppUsers
+                .Where(u => u.EmployeeId == req.EmployeeId)
+                .Select(u => (Guid?)u.Id)
+                .FirstOrDefaultAsync();
+            if (requesterUserId != null)
+            {
+                await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+                {
+                    UserId = requesterUserId,
+                    Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveApproved,
+                    TitleAr = "تمت الموافقة على مغادرتك",
+                    TitleEn = "Your مغادرة was approved",
+                    Url = "/leaves",
+                });
+            }
+        }
+
         return Ok(Project(req, req.Employee!));
     }
 
@@ -278,6 +365,26 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         req.RejectedByUserId = userId;
         req.RejectionNote = body.Note;
         await db.SaveChangesAsync();
+
+        // Notify the requester so they see the reason in their inbox / push.
+        var requesterUserId = await db.AppUsers
+            .Where(u => u.EmployeeId == req.EmployeeId)
+            .Select(u => (Guid?)u.Id)
+            .FirstOrDefaultAsync();
+        if (requesterUserId != null)
+        {
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = requesterUserId,
+                Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveRejected,
+                TitleAr = "تم رفض طلب مغادرتك",
+                TitleEn = "Your مغادرة request was rejected",
+                BodyAr = body.Note,
+                BodyEn = body.Note,
+                Url = "/leaves",
+            });
+        }
+
         return Ok(Project(req, req.Employee!));
     }
 
@@ -436,6 +543,24 @@ public class EarlyLeavesController(PulseHrDbContext db, IConfiguration config) :
         // Geo + InRange fields intentionally left NULL — UI distinguishes manual marks.
 
         await db.SaveChangesAsync();
+
+        // Heads-up to the requester: their unused مغادرة was marked taken by an admin.
+        var requesterUserId = await db.AppUsers
+            .Where(u => u.EmployeeId == req.EmployeeId)
+            .Select(u => (Guid?)u.Id)
+            .FirstOrDefaultAsync();
+        if (requesterUserId != null)
+        {
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = requesterUserId,
+                Kind = PulseHr.Domain.Entities.NotificationKind.EarlyLeaveMarkedTaken,
+                TitleAr = "تم تسجيل مغادرتك كمأخوذة",
+                TitleEn = "Your مغادرة was marked as taken",
+                Url = "/leaves",
+            });
+        }
+
         return Ok(Project(req, req.Employee!));
     }
 

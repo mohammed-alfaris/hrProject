@@ -5,10 +5,16 @@ public enum NotificationKind
     LeaveRequested,
     LeaveApproved,
     LeaveRejected,
+    LeaveAutoCancelled,        // Phase 17 — check-in cancels today's annual leave
     PayrollPosted,
     EarlyLeaveRequested,
     EarlyLeaveApproved,
     EarlyLeaveRejected,
+    EarlyLeaveMarkedTaken,     // admin marks an unused مغادرة as taken
+    CheckedIn,                 // employee scanned/punched in
+    CheckedOut,                // employee scanned/punched out
+    ManualCheckInApproved,
+    ManualCheckInRejected,
     ContractExpiring,
     ProbationEnding,
     DocumentExpiring,

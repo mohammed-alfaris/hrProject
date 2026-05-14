@@ -20,7 +20,8 @@ public class AttendanceController(
     PulseHrDbContext db,
     GeofenceService geo,
     PulseHr.Api.Services.AttendanceClassifierService classifier,
-    IStringLocalizer<SharedResources> loc) : ControllerBase
+    IStringLocalizer<SharedResources> loc,
+    PulseHr.Application.Notifications.INotificationService notify) : ControllerBase
 {
     public record CheckInRequest(double Lat, double Lng, string? DeviceId, string? IpAddress);
     public record CheckOutRequest(double Lat, double Lng);
@@ -63,6 +64,29 @@ public class AttendanceController(
                 "NoSchedule" => BadRequest(new { error = "NoSchedule" }),
                 _ => BadRequest(new { error = result.Error }),
             };
+
+        // Self-notification for CheckIn / CheckOut outcomes.
+        var isCheckIn = result.Outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckIn
+                     || result.Outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckInAndLeaveReturn;
+        var isCheckOut = result.Outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckOut
+                      || result.Outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckOutAndLeaveOut;
+        if (isCheckIn || isCheckOut)
+        {
+            var iso = isCheckIn ? result.Record?.CheckInAt : result.Record?.CheckOutAt;
+            var hhmm = iso?.ToOffset(TimeSpan.FromHours(3)).ToString("HH:mm") ?? "";
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = userId,
+                Kind = isCheckIn
+                    ? PulseHr.Domain.Entities.NotificationKind.CheckedIn
+                    : PulseHr.Domain.Entities.NotificationKind.CheckedOut,
+                TitleAr = isCheckIn ? "تم تسجيل الحضور" : "تم تسجيل الانصراف",
+                TitleEn = isCheckIn ? "Checked in" : "Checked out",
+                BodyAr = isCheckIn ? $"تم تسجيل حضورك الساعة {hhmm}" : $"تم تسجيل انصرافك الساعة {hhmm}",
+                BodyEn = isCheckIn ? $"Checked in at {hhmm}" : $"Checked out at {hhmm}",
+                Url = "/attendance",
+            });
+        }
 
         return Ok(new
         {

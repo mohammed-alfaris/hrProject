@@ -15,7 +15,9 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/manual-checkin")]
 [Authorize]
-public class ManualCheckInController(PulseHrDbContext db) : ControllerBase
+public class ManualCheckInController(
+    PulseHrDbContext db,
+    PulseHr.Application.Notifications.INotificationService notify) : ControllerBase
 {
     public record SubmitRequest(DateOnly Date, TimeOnly? CheckInAt, TimeOnly? CheckOutAt, string Reason);
     public record ReviewRequest(string? Note);
@@ -112,6 +114,12 @@ public class ManualCheckInController(PulseHrDbContext db) : ControllerBase
         req.Status = ManualCheckInStatus.Approved;
         req.ReviewedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+
+        await NotifyRequesterAsync(req.EmployeeId,
+            PulseHr.Domain.Entities.NotificationKind.ManualCheckInApproved,
+            titleAr: "تمت الموافقة على طلب تسجيل الحضور اليدوي",
+            titleEn: "Your manual check-in was approved");
+
         return NoContent();
     }
 
@@ -128,6 +136,34 @@ public class ManualCheckInController(PulseHrDbContext db) : ControllerBase
         req.RejectionNote = body.Note;
         req.ReviewedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+
+        await NotifyRequesterAsync(req.EmployeeId,
+            PulseHr.Domain.Entities.NotificationKind.ManualCheckInRejected,
+            titleAr: "تم رفض طلب تسجيل الحضور اليدوي",
+            titleEn: "Your manual check-in was rejected",
+            bodyAr: body.Note,
+            bodyEn: body.Note);
+
         return NoContent();
+    }
+
+    private async Task NotifyRequesterAsync(Guid employeeId, PulseHr.Domain.Entities.NotificationKind kind,
+        string titleAr, string titleEn, string? bodyAr = null, string? bodyEn = null)
+    {
+        var userId = await db.AppUsers
+            .Where(u => u.EmployeeId == employeeId)
+            .Select(u => (Guid?)u.Id)
+            .FirstOrDefaultAsync();
+        if (userId == null) return;
+        await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+        {
+            UserId = userId,
+            Kind = kind,
+            TitleAr = titleAr,
+            TitleEn = titleEn,
+            BodyAr = bodyAr,
+            BodyEn = bodyEn,
+            Url = "/attendance",
+        });
     }
 }

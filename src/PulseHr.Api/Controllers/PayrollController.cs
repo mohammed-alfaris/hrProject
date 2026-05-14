@@ -16,7 +16,8 @@ namespace PulseHr.Api.Controllers;
 [Route("api/v1/payroll")]
 [Authorize(Roles = "SuperAdmin,HRAdmin")]
 public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, IncomeTaxService taxSvc,
-    IStringLocalizer<SharedResources> loc) : ControllerBase
+    IStringLocalizer<SharedResources> loc,
+    PulseHr.Application.Notifications.INotificationService notify) : ControllerBase
 {
     [HttpGet("runs")]
     public async Task<IActionResult> ListRuns([FromQuery] int? year)
@@ -213,6 +214,33 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         run.ApprovedBy = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         run.ApprovedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
+
+        // Broadcast PayrollPosted to every employee in this run, mapped through
+        // app_users.EmployeeId → AppUser.Id. Employees without an AppUser row
+        // (rare — legacy data) silently drop out.
+        var employeeIds = await db.PayrollEntries
+            .Where(e => e.PayrollRunId == run.Id)
+            .Select(e => e.EmployeeId)
+            .ToListAsync();
+        var userIds = await db.AppUsers
+            .Where(u => u.EmployeeId != null && employeeIds.Contains(u.EmployeeId.Value))
+            .Select(u => u.Id)
+            .ToListAsync();
+        var monthLabel = $"{run.Month:00}/{run.Year}";
+        foreach (var uid in userIds)
+        {
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = uid,
+                Kind = PulseHr.Domain.Entities.NotificationKind.PayrollPosted,
+                TitleAr = "تم نشر راتبك",
+                TitleEn = "Your payslip is ready",
+                BodyAr = $"راتب {monthLabel} متاح الآن.",
+                BodyEn = $"Payslip for {monthLabel} is now available.",
+                Url = "/payslip",
+            });
+        }
+
         return NoContent();
     }
 

@@ -28,7 +28,8 @@ public class QrAttendanceController(
     PulseHrDbContext db,
     GeofenceService geo,
     PulseHr.Api.Services.AttendanceClassifierService classifier,
-    IStringLocalizer<SharedResources> loc) : ControllerBase
+    IStringLocalizer<SharedResources> loc,
+    PulseHr.Application.Notifications.INotificationService notify) : ControllerBase
 {
     public record IssueRequest(Guid BranchId, Guid? BoundUserId);
     public record ScanRequest(string QrPayload, double Lat, double Lng, string? DeviceId);
@@ -194,6 +195,11 @@ public class QrAttendanceController(
         token.UsedByUserId = userId;
         await db.SaveChangesAsync();
 
+        // 6. Self-notification for attendance audit trail. CheckIn / CheckOut
+        // get their own kind so the mobile inbox can sort. Mid-day leave scans
+        // are covered by the مغادرة approval/rejection notifications instead.
+        await EmitAttendanceNotificationAsync(userId, result);
+
         return Ok(new
         {
             action = OutcomeToActionString(result.Outcome),
@@ -232,4 +238,47 @@ public class QrAttendanceController(
         PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckOut => "checkOut",
         _ => "unknown",
     };
+
+    private async Task EmitAttendanceNotificationAsync(Guid userId, PulseHr.Api.Services.AttendanceClassifierService.ScanResult result)
+    {
+        var outcome = result.Outcome;
+        var isCheckIn = outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckIn
+                     || outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckInAndLeaveReturn;
+        var isCheckOut = outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckOut
+                      || outcome == PulseHr.Api.Services.AttendanceClassifierService.Outcome.CheckOutAndLeaveOut;
+
+        if (isCheckIn || isCheckOut)
+        {
+            var iso = isCheckIn ? result.Record?.CheckInAt : result.Record?.CheckOutAt;
+            var hhmm = iso?.ToOffset(TimeSpan.FromHours(3)).ToString("HH:mm") ?? "";
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = userId,
+                Kind = isCheckIn
+                    ? PulseHr.Domain.Entities.NotificationKind.CheckedIn
+                    : PulseHr.Domain.Entities.NotificationKind.CheckedOut,
+                TitleAr = isCheckIn ? "تم تسجيل الحضور" : "تم تسجيل الانصراف",
+                TitleEn = isCheckIn ? "Checked in" : "Checked out",
+                BodyAr = isCheckIn ? $"تم تسجيل حضورك الساعة {hhmm}" : $"تم تسجيل انصرافك الساعة {hhmm}",
+                BodyEn = isCheckIn ? $"Checked in at {hhmm}" : $"Checked out at {hhmm}",
+                Url = "/attendance",
+            });
+        }
+
+        // Phase 17: auto-cancel of today's annual leave fires a separate notification
+        // so it lands in the inbox even if the user dismissed the mobile dialog.
+        if (result.AnnualLeaveCancelled is not null)
+        {
+            await notify.NotifyAsync(new PulseHr.Application.Notifications.NotificationPayload
+            {
+                UserId = userId,
+                Kind = PulseHr.Domain.Entities.NotificationKind.LeaveAutoCancelled,
+                TitleAr = "تم إلغاء الإجازة",
+                TitleEn = "Annual leave cancelled",
+                BodyAr = "تم إلغاء المتبقي من إجازتك بعد تسجيل الحضور. أنشئ طلباً جديداً إذا احتجت.",
+                BodyEn = "Your remaining annual leave was cancelled on check-in. File a new request if needed.",
+                Url = "/leaves",
+            });
+        }
+    }
 }
