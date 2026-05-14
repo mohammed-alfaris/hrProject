@@ -44,6 +44,15 @@ public class AppUser
     /// Mobile updates this on login + every locale toggle.</summary>
     public string? Locale { get; set; }
 
+    /// <summary>Latest FCM token registered by this user's mobile app. Mirrored
+    /// from device_push_tokens on every register call so we have a fast O(1)
+    /// lookup for the user's current device — useful for debugging and as a
+    /// fallback when the device_push_tokens table is empty (e.g. iOS users
+    /// whose multi-device row hasn't been created yet).</summary>
+    public string? FcmToken { get; set; }
+    public string? FcmPlatform { get; set; }
+    public DateTimeOffset? FcmTokenUpdatedAt { get; set; }
+
     // Account lockout — bumped on each failed login, reset on success
     public int FailedLoginAttempts { get; set; } = 0;
     public DateTimeOffset? LockedUntil { get; set; }

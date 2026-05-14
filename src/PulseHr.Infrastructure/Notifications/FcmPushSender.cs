@@ -72,10 +72,22 @@ public class FcmPushSender : IPushSender
     {
         if (!_ready) return;
 
-        var tokens = await _db.DevicePushTokens
+        // Union of the device_push_tokens entries + AppUser.FcmToken mirror.
+        // Either source alone is enough — the mirror covers the case where the
+        // mobile only managed to write the AppUser column (e.g. earlier iOS
+        // builds where the multi-device insert failed but the column update
+        // succeeded).
+        var multiDevice = await _db.DevicePushTokens
             .Where(t => t.UserId == userId)
             .Select(t => t.Token)
             .ToListAsync(ct);
+        var userMirror = await _db.AppUsers
+            .Where(u => u.Id == userId)
+            .Select(u => u.FcmToken)
+            .FirstOrDefaultAsync(ct);
+        var set = new HashSet<string>(multiDevice, StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(userMirror)) set.Add(userMirror!);
+        var tokens = set.ToList();
         if (tokens.Count == 0) return;
 
         // FCM's SendEachForMulticast caps at 500 tokens — fine for our 1-user use-case.
@@ -131,6 +143,16 @@ public class FcmPushSender : IPushSender
             {
                 var rows = await _db.DevicePushTokens.Where(t => dead.Contains(t.Token)).ToListAsync(ct);
                 _db.DevicePushTokens.RemoveRange(rows);
+                // Clear any AppUser mirror pointing at a now-dead token.
+                var mirroredUsers = await _db.AppUsers
+                    .Where(u => u.FcmToken != null && dead.Contains(u.FcmToken!))
+                    .ToListAsync(ct);
+                foreach (var u in mirroredUsers)
+                {
+                    u.FcmToken = null;
+                    u.FcmPlatform = null;
+                    u.FcmTokenUpdatedAt = null;
+                }
                 await _db.SaveChangesAsync(ct);
                 _log.LogInformation("Pruned {Count} dead FCM tokens.", rows.Count);
             }

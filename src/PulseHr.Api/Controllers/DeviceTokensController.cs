@@ -32,6 +32,7 @@ public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
         if (string.IsNullOrEmpty(req.Token) || string.IsNullOrEmpty(req.Platform))
             return BadRequest(new { error = "MissingTokenOrPlatform" });
 
+        // 1. Upsert into the multi-device table.
         var existing = await db.DevicePushTokens.FirstOrDefaultAsync(t => t.Token == req.Token);
         if (existing != null)
         {
@@ -51,6 +52,17 @@ public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
                 LastSeenAt = DateTimeOffset.UtcNow,
             });
         }
+
+        // 2. Mirror onto AppUser so a single SELECT yields the user's current
+        // token. Treated as the "latest" — overwritten on every call.
+        var user = await db.AppUsers.FirstOrDefaultAsync(u => u.Id == userId.Value);
+        if (user != null)
+        {
+            user.FcmToken = req.Token;
+            user.FcmPlatform = req.Platform;
+            user.FcmTokenUpdatedAt = DateTimeOffset.UtcNow;
+        }
+
         await db.SaveChangesAsync();
         return NoContent();
     }
@@ -63,6 +75,15 @@ public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
         await db.DevicePushTokens
             .Where(t => t.Token == token && t.UserId == userId.Value)
             .ExecuteDeleteAsync();
+        // Clear the AppUser mirror if it matches.
+        var user = await db.AppUsers.FirstOrDefaultAsync(u => u.Id == userId.Value && u.FcmToken == token);
+        if (user != null)
+        {
+            user.FcmToken = null;
+            user.FcmPlatform = null;
+            user.FcmTokenUpdatedAt = null;
+            await db.SaveChangesAsync();
+        }
         return NoContent();
     }
 }
