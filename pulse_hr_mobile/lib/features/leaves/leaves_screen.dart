@@ -282,6 +282,44 @@ class _EarlyLeavesPane extends ConsumerWidget {
   }
 }
 
+/// Popup showing the rejection reason for a rejected leave/مغادرة. If no note
+/// is set the dialog still appears but says "no reason given" — better than a
+/// dead tap. Matches the Phase 17 centered-alert visual style.
+Future<void> _showRejectionDialog(BuildContext context, L l, Map<String, dynamic> req) {
+  final note = (req['rejectionNote'] as String?)?.trim();
+  final hasNote = note != null && note.isNotEmpty;
+  final body = hasNote
+      ? note
+      : (l.isAr ? 'لم يتم تقديم سبب الرفض.' : 'No reason was given.');
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(
+        l.isAr ? 'سبب الرفض' : 'Rejection reason',
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+        textAlign: TextAlign.center,
+      ),
+      content: Text(
+        body,
+        style: const TextStyle(fontSize: 17, height: 1.45),
+        textAlign: TextAlign.center,
+      ),
+      actionsAlignment: MainAxisAlignment.center,
+      actionsPadding: const EdgeInsets.only(bottom: 16),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 10),
+            textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text(l.isAr ? 'حسناً' : 'OK'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _EarlyRow extends ConsumerWidget {
   final Map<String, dynamic> req;
   final L l;
@@ -301,15 +339,22 @@ class _EarlyRow extends ConsumerWidget {
       default:               kind = PillKind.withinGrace; text = l.earlyLeaveStatusPendingManager;
     }
     final name = (l.isAr ? req['employeeName'] : req['employeeNameEn']) as String? ?? '';
+    // Requester view + Rejected row → tap shows the rejection reason popup.
+    // Approver view → tap opens the review sheet (existing behaviour).
+    final isRejected = status == 'Rejected';
     return InkWell(
-      onTap: !isApproverView ? null : () async {
-        final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => EarlyLeaveReviewSheet(request: req));
-        if (ok == true) {
-          ref.invalidate(earlyLeaveMineProvider);
-          ref.invalidate(earlyLeavePendingProvider);
-          ref.invalidate(myBalanceProvider(DateTime.now().year));
-        }
-      },
+      onTap: isApproverView
+          ? () async {
+              final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => EarlyLeaveReviewSheet(request: req));
+              if (ok == true) {
+                ref.invalidate(earlyLeaveMineProvider);
+                ref.invalidate(earlyLeavePendingProvider);
+                ref.invalidate(myBalanceProvider(DateTime.now().year));
+              }
+            }
+          : isRejected
+              ? () => _showRejectionDialog(context, l, req)
+              : null,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
@@ -415,7 +460,8 @@ class _RequestRow extends StatelessWidget {
     final type = req['leaveType']?['name'] ?? '';
     final start = req['startDate'] as String;
     final end = req['endDate'] as String;
-    return Padding(
+    final isRejected = status == 'Rejected';
+    final body = Padding(
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [
@@ -443,6 +489,12 @@ class _RequestRow extends StatelessWidget {
           ]),
         ],
       ),
+    );
+    // Rejected rows are tappable so the user can see why.
+    if (!isRejected) return body;
+    return InkWell(
+      onTap: () => _showRejectionDialog(context, l, req),
+      child: body,
     );
   }
 }

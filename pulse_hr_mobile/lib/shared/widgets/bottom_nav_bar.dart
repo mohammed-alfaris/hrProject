@@ -4,7 +4,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/l10n.dart';
 import '../../core/tokens.dart';
+import '../../features/attendance/attendance_history_screen.dart';
 import '../../features/auth/auth_provider.dart';
+import '../../features/early_leaves/early_leave_repository.dart';
+import '../../features/home/home_screen.dart';
+import '../../features/leaves/leaves_repository.dart';
+import '../../features/leaves/leaves_screen.dart';
+import '../../features/payslip/payslip_list_screen.dart';
 
 class HomeShell extends ConsumerWidget {
   final Widget child;
@@ -49,7 +55,13 @@ class _BottomNav extends ConsumerWidget {
                 (t.path == '/payslip' && currentLocation.startsWith('/payslip'));
             return Expanded(
               child: InkWell(
-                onTap: () => context.go(t.path),
+                onTap: () {
+                  // Refresh-on-tap: invalidate the destination tab's providers
+                  // so the user always sees fresh data, even when re-tapping the
+                  // current tab. Riverpod listeners auto-rebuild after invalidate.
+                  _invalidateForPath(ref, t.path);
+                  context.go(t.path);
+                },
                 borderRadius: BorderRadius.circular(12),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
@@ -85,4 +97,34 @@ class _Tab {
   final IconData activeIcon;
   final String label;
   _Tab(this.path, this.icon, this.activeIcon, this.label);
+}
+
+/// Invalidate every FutureProvider feeding the destination screen so the next
+/// rebuild fetches fresh data. Family providers without a key invalidate all
+/// instances. Profile reuses homeMeProvider — covered by the home case.
+void _invalidateForPath(WidgetRef ref, String path) {
+  switch (path) {
+    case '/home':
+      ref.invalidate(homeMeProvider);
+      ref.invalidate(homeTodayContextProvider);
+      ref.invalidate(homeBalanceProvider);
+      break;
+    case '/attendance':
+      ref.invalidate(attMonthRecords);
+      ref.invalidate(attYearRecords);
+      break;
+    case '/leaves':
+      ref.invalidate(myBalanceProvider);
+      ref.invalidate(myRequestsProvider);
+      ref.invalidate(allLeaveRequestsProvider);
+      ref.invalidate(earlyLeaveMineProvider);
+      ref.invalidate(earlyLeavePendingProvider);
+      break;
+    case '/payslip':
+      ref.invalidate(myPayslipsProvider);
+      break;
+    case '/profile':
+      ref.invalidate(homeMeProvider);
+      break;
+  }
 }
