@@ -25,10 +25,10 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.pulsehr.pulse_hr_mobile"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        // Unified ID across iOS + Android. Android's namespace (the R-class
+        // package) stays at com.pulsehr.pulse_hr_mobile so we don't have to
+        // move MainActivity.kt; only the install identity changes.
+        applicationId = "com.pulsehr.pulseHrMobile"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
