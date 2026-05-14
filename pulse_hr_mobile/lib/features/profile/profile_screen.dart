@@ -80,6 +80,16 @@ class ProfileScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              // App version — small grey label above the logout button.
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Center(
+                  child: Text(
+                    'v1.17',
+                    style: TextStyle(color: T.ink400, fontSize: 12, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
               // Logout — pinned flush against the bottom nav (no margin)
               ElevatedButton.icon(
                 onPressed: () async {
