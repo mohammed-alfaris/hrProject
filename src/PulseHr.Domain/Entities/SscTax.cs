@@ -39,6 +39,11 @@ public class AppUser
     public bool IsActive { get; set; } = true;
     public DateTimeOffset? LastLoginAt { get; set; }
 
+    /// <summary>UI locale the user prefers — drives which language we send in push
+    /// notification titles/bodies. "ar" or "en"; null = legacy (treat as "en").
+    /// Mobile updates this on login + every locale toggle.</summary>
+    public string? Locale { get; set; }
+
     // Account lockout — bumped on each failed login, reset on success
     public int FailedLoginAttempts { get; set; } = 0;
     public DateTimeOffset? LockedUntil { get; set; }

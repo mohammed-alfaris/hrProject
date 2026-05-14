@@ -37,8 +37,9 @@ class AuthNotifier extends Notifier<AuthState> {
     if (tokens.access != null && tokens.user != null) {
       state = AuthState(user: tokens.user);
       // Resuming a logged-in session — re-register the FCM token in case it
-      // rotated while the app was killed.
+      // rotated while the app was killed, and sync the locale up.
       PushService.registerToken(ref.read(dioProvider));
+      _syncLocale();
     }
   }
 
@@ -50,14 +51,24 @@ class AuthNotifier extends Notifier<AuthState> {
       // Bump the session counter so every user-scoped FutureProvider that watches
       // it re-fetches with the new identity (no stale data from the previous user).
       ref.read(sessionProvider.notifier).state++;
-      // Fire-and-forget push registration so the new user's device-token row
-      // maps to this account. Failure here doesn't block login.
+      // Fire-and-forget push registration + locale sync so the new user's
+      // server-side record matches the device. Failures don't block login.
       PushService.registerToken(ref.read(dioProvider));
+      _syncLocale();
       return true;
     } catch (e) {
       state = AuthState(error: e.toString());
       return false;
     }
+  }
+
+  /// Push the device's current locale to the server so notifications come in
+  /// the right language. Fire-and-forget — push works fine without it.
+  Future<void> _syncLocale() async {
+    try {
+      final code = ref.read(localeProvider);
+      await ref.read(dioProvider).put('/me/locale', data: {'locale': code});
+    } catch (_) {/* ignored */}
   }
 
   Future<void> logout() async {
@@ -70,7 +81,8 @@ class AuthNotifier extends Notifier<AuthState> {
 
 final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
 
-/// Locale provider — UI language (ar/en).
+/// Locale provider — UI language (ar/en). On every change we also tell the
+/// server (PUT /me/locale) so push notifications come in the right language.
 class LocaleNotifier extends Notifier<String> {
   @override
   String build() => 'ar';
@@ -83,6 +95,10 @@ class LocaleNotifier extends Notifier<String> {
   Future<void> set(String code) async {
     state = code;
     await ref.read(authStorageProvider).setLanguage(code);
+    // Fire-and-forget: server stores it on AppUser.Locale; failures are non-fatal.
+    try {
+      await ref.read(dioProvider).put('/me/locale', data: {'locale': code});
+    } catch (_) {/* ignored */}
   }
 
   Future<void> toggle() => set(state == 'ar' ? 'en' : 'ar');
