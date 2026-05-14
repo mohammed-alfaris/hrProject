@@ -108,6 +108,8 @@ void _invalidateForPath(WidgetRef ref, String path) {
       ref.invalidate(homeMeProvider);
       ref.invalidate(homeTodayContextProvider);
       ref.invalidate(homeBalanceProvider);
+      ref.invalidate(homeMyLeavesProvider);
+      ref.invalidate(homePendingApprovalsProvider);
       break;
     case '/attendance':
       ref.invalidate(attMonthRecords);

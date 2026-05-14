@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/l10n.dart';
 import '../../core/tokens.dart';
 import '../../shared/widgets/num_text.dart';
+import '../../shared/widgets/status_pill.dart';
 import '../auth/auth_provider.dart';
 import '../attendance/attendance_repository.dart';
 import '../attendance/qr_scan_screen.dart';
@@ -28,6 +30,73 @@ final homeTodayContextProvider = FutureProvider<Map<String, dynamic>>((ref) {
   return ref.watch(attendanceRepoProvider).todayContext();
 });
 
+/// Home-screen summary of the current user's recent leave activity — last 5
+/// annual + مغادرة rows combined, newest first. Each row carries a `kind`
+/// of 'annual' or 'early' so the renderer can pick the right icon/label.
+final homeMyLeavesProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(sessionProvider);
+  final annual = await ref.watch(leavesRepoProvider).myRequests(pageSize: 20);
+  final early = await ref.watch(earlyLeaveRepoProvider).mine();
+  final out = <Map<String, dynamic>>[];
+  for (final a in annual) {
+    out.add({...a, '_kind': 'annual', '_sortKey': (a['startDate'] ?? a['createdAt'] ?? '') as String});
+  }
+  for (final e in early) {
+    out.add({...e, '_kind': 'early', '_sortKey': (e['date'] ?? e['createdAt'] ?? '') as String});
+  }
+  out.sort((a, b) => (b['_sortKey'] as String).compareTo(a['_sortKey'] as String));
+  return out.take(5).toList();
+});
+
+/// Home-screen "Pending your approval" inbox. Combines:
+///   - مغادرات where the server says I'm the next approver (/early-leaves/pending-for-me)
+///   - Annual leaves filtered client-side from /leaves/requests: status
+///     PendingManager AND managerId == my employeeId, OR (PendingHr / Pending)
+///     when the current role is HR/SuperAdmin.
+/// Returns an empty list when the user is a plain employee with no inbox.
+final homePendingApprovalsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(sessionProvider);
+  final auth = ref.watch(authProvider);
+  final user = auth.user;
+  if (user == null) return const [];
+  final myEmpId = user['employeeId'] as String?;
+  final role = (user['role'] as String?) ?? '';
+  final isHr = role == 'SuperAdmin' || role == 'HRAdmin';
+  final isManager = myEmpId != null; // anyone with an employee profile can be a manager
+
+  final results = <Map<String, dynamic>>[];
+
+  // Annual side — client-side filter of the visible list.
+  if (isHr || isManager) {
+    try {
+      final all = await ref.watch(leavesRepoProvider).listAll();
+      for (final r in all) {
+        final st = r['status'] as String?;
+        if (st == 'PendingManager' && myEmpId != null && r['managerId'] == myEmpId) {
+          results.add({...r, '_kind': 'annual'});
+        } else if ((st == 'PendingHr' || st == 'Pending') && isHr) {
+          results.add({...r, '_kind': 'annual'});
+        }
+      }
+    } catch (_) {/* ignore — home tolerates partial failure */}
+  }
+
+  // مغادرة side — the server already filters to "pending for me".
+  try {
+    final earlyPending = await ref.watch(earlyLeaveRepoProvider).pendingForMe();
+    for (final r in earlyPending) {
+      results.add({...r, '_kind': 'early'});
+    }
+  } catch (_) {/* ignore */}
+
+  results.sort((a, b) {
+    final ak = (a['_kind'] == 'early' ? a['date'] : a['startDate']) as String? ?? '';
+    final bk = (b['_kind'] == 'early' ? b['date'] : b['startDate']) as String? ?? '';
+    return bk.compareTo(ak);
+  });
+  return results;
+});
+
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -47,6 +116,8 @@ class HomeScreen extends ConsumerWidget {
         ref.invalidate(homeMeProvider);
         ref.invalidate(homeTodayContextProvider);
         ref.invalidate(homeBalanceProvider(DateTime.now().year));
+        ref.invalidate(homeMyLeavesProvider);
+        ref.invalidate(homePendingApprovalsProvider);
         // Wait for the triggered fetches to settle before dismissing the spinner.
         // Errors are intentionally swallowed — the page's .when() blocks render
         // the error state when the AsyncValue resolves to error.
@@ -55,6 +126,8 @@ class HomeScreen extends ConsumerWidget {
             ref.read(homeMeProvider.future),
             ref.read(homeTodayContextProvider.future),
             ref.read(homeBalanceProvider(DateTime.now().year).future),
+            ref.read(homeMyLeavesProvider.future),
+            ref.read(homePendingApprovalsProvider.future),
           ]);
         } catch (_) { /* shown by .when error branch */ }
       },
@@ -126,6 +199,14 @@ class HomeScreen extends ConsumerWidget {
             loading: () => const SizedBox(height: 100, child: Center(child: CircularProgressIndicator())),
             error: (_, __) => const SizedBox.shrink(),
           ),
+
+          const SizedBox(height: 16),
+          // Pending-your-approval inbox — only renders when non-empty (manager/HR).
+          _PendingApprovalsSection(l: l),
+
+          const SizedBox(height: 16),
+          // The user's own recent leaves + مغادرات — always shown if any exist.
+          _MyLeavesSection(l: l),
         ],
       ),
       ),
@@ -570,5 +651,202 @@ class _BalanceTile extends StatelessWidget {
     if (s.endsWith('.00')) return s.substring(0, s.length - 3);
     if (s.endsWith('0')) return s.substring(0, s.length - 1);
     return s;
+  }
+}
+
+/// "Pending your approval" — manager/HR inbox preview on the home screen.
+/// Hidden entirely when the user has nothing to review.
+class _PendingApprovalsSection extends ConsumerWidget {
+  final L l;
+  const _PendingApprovalsSection({required this.l});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(homePendingApprovalsProvider);
+    return async.when(
+      data: (items) {
+        if (items.isEmpty) return const SizedBox.shrink();
+        return _LeavesListCard(
+          title: l.isAr ? 'بانتظار موافقتك' : 'Pending your approval',
+          subtitle: l.isAr
+              ? '${items.length} طلب يحتاج إجراءً'
+              : '${items.length} request${items.length == 1 ? '' : 's'} need action',
+          accent: T.pulseOrange,
+          items: items,
+          l: l,
+          onTap: () => context.go('/leaves'),
+        );
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
+}
+
+/// The user's own recent leaves — annual + مغادرة combined. Hidden when empty.
+class _MyLeavesSection extends ConsumerWidget {
+  final L l;
+  const _MyLeavesSection({required this.l});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(homeMyLeavesProvider);
+    return async.when(
+      data: (items) {
+        if (items.isEmpty) return const SizedBox.shrink();
+        return _LeavesListCard(
+          title: l.isAr ? 'إجازاتي الأخيرة' : 'My recent leaves',
+          subtitle: null,
+          accent: T.pulseBlue,
+          items: items,
+          l: l,
+          onTap: () => context.go('/leaves'),
+        );
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
+}
+
+/// Shared list-card visual for both home leave sections. Each row shows the
+/// kind icon (annual / مغادرة), a one-line summary, and a status pill.
+/// Whole card is tappable → navigates to /leaves where the user can act.
+class _LeavesListCard extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final Color accent;
+  final List<Map<String, dynamic>> items;
+  final L l;
+  final VoidCallback onTap;
+  const _LeavesListCard({
+    required this.title,
+    required this.subtitle,
+    required this.accent,
+    required this.items,
+    required this.l,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(T.rCard),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+        decoration: BoxDecoration(
+          color: T.paper,
+          borderRadius: BorderRadius.circular(T.rCard),
+          boxShadow: T.sh1,
+          border: Border.all(color: T.ink100),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Container(
+                width: 4, height: 18,
+                decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, color: T.ink900, fontSize: 14))),
+              const Icon(Icons.chevron_right, color: T.ink300),
+            ]),
+            if (subtitle != null) ...[
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(left: 14, right: 14),
+                child: Text(subtitle!, style: const TextStyle(color: T.ink500, fontSize: 12)),
+              ),
+            ],
+            const SizedBox(height: 8),
+            for (final item in items.take(4)) ...[
+              _LeaveRow(item: item, l: l),
+              if (item != items.take(4).last) Divider(height: 1, color: T.ink100),
+            ],
+            if (items.length > 4)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                child: Text(
+                  l.isAr ? 'و ${items.length - 4} أخرى…' : 'and ${items.length - 4} more…',
+                  style: const TextStyle(color: T.ink500, fontSize: 11.5),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LeaveRow extends StatelessWidget {
+  final Map<String, dynamic> item;
+  final L l;
+  const _LeaveRow({required this.item, required this.l});
+
+  @override
+  Widget build(BuildContext context) {
+    final isEarly = item['_kind'] == 'early';
+    final status = (item['status'] as String?) ?? '';
+    final PillKind pillKind;
+    final String pillText;
+    switch (status) {
+      case 'Approved':   pillKind = PillKind.present;  pillText = l.approved; break;
+      case 'Rejected':   pillKind = PillKind.exceeded; pillText = l.rejected; break;
+      case 'Cancelled':  pillKind = PillKind.absent;   pillText = l.cancelled; break;
+      case 'PendingHr':  pillKind = PillKind.late;     pillText = l.isAr ? 'بانتظار HR' : 'Pending HR'; break;
+      case 'PendingManager': pillKind = PillKind.withinGrace; pillText = l.isAr ? 'بانتظار المدير' : 'Pending mgr'; break;
+      default:           pillKind = PillKind.withinGrace; pillText = l.pending;
+    }
+
+    final String line1;
+    final String line2;
+    if (isEarly) {
+      final date = (item['date'] as String?) ?? '';
+      final s = ((item['startTime'] as String?) ?? '').padRight(5).substring(0, 5);
+      final e = ((item['endTime'] as String?) ?? '').padRight(5).substring(0, 5);
+      line1 = l.isAr ? 'مغادرة' : 'مغادرة';
+      line2 = '$date · $s → $e';
+    } else {
+      final type = (item['leaveType']?['name'] ?? (l.isAr ? 'إجازة' : 'Leave')) as String;
+      final start = (item['startDate'] as String?) ?? '';
+      final end = (item['endDate'] as String?) ?? '';
+      line1 = type;
+      line2 = '$start → $end';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+      child: Row(
+        children: [
+          Container(
+            width: 30, height: 30,
+            decoration: BoxDecoration(
+              color: isEarly ? T.pulseOrange50 : T.pulseBlue50,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              isEarly ? Icons.timer_outlined : Icons.event_available,
+              color: isEarly ? T.pulseOrange : T.pulseBlue,
+              size: 16,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(line1, style: const TextStyle(fontWeight: FontWeight.w600, color: T.ink900, fontSize: 13)),
+                const SizedBox(height: 1),
+                NumText(line2, style: const TextStyle(color: T.ink500, fontSize: 11.5)),
+              ],
+            ),
+          ),
+          StatusPill(kind: pillKind, text: pillText),
+        ],
+      ),
+    );
   }
 }
