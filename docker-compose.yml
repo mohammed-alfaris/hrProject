@@ -28,6 +28,10 @@ services:
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_PRIMARY}
       Cors__AllowedOrigins__1: ${CORS_ORIGIN_SECONDARY:-}
       SEED_DEMO_DATA: "false"
+      # Firebase Admin SDK — points at the service-account JSON mounted below.
+      # If the file is absent the FcmPushSender falls back to no-op and the
+      # rest of the app keeps working.
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase.json
     ports:
       # Direct API port for the mobile app + curl probes. Same-origin admin web traffic
       # goes through the `web` reverse proxy and doesn't need this.
@@ -35,6 +39,9 @@ services:
     volumes:
       # Persist uploaded employee documents across container restarts/redeploys
       - pulsehr-app-data:/app/App_Data
+      # Firebase service-account JSON — kept on the host at C:\pulsehr\secrets\firebase.json
+      # and mounted read-only into the container. Path on host is sensitive; never commit.
+      - ./secrets/firebase.json:/run/secrets/firebase.json:ro
     networks:
       - pulsehr-net
     extra_hosts:

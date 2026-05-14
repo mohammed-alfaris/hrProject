@@ -5,7 +5,11 @@ using PulseHr.Infrastructure.Persistence;
 
 namespace PulseHr.Infrastructure.Notifications;
 
-public class NotificationService(PulseHrDbContext db, IEmailSender email, ILogger<NotificationService> logger)
+public class NotificationService(
+    PulseHrDbContext db,
+    IEmailSender email,
+    IPushSender push,
+    ILogger<NotificationService> logger)
     : INotificationService
 {
     public async Task NotifyAsync(NotificationPayload payload, CancellationToken ct = default)
@@ -27,6 +31,25 @@ public class NotificationService(PulseHrDbContext db, IEmailSender email, ILogge
 
             if (!string.IsNullOrEmpty(payload.EmailTo))
                 await email.SendAsync(payload.EmailTo, payload.TitleEn, payload.BodyEn ?? "", ct);
+
+            // Push to the user's registered devices. Best-effort: push failures
+            // must not roll back the DB insert above. Title/body default to
+            // the English copy — the mobile picks locale based on its own state
+            // when it renders from the data payload. Role-targeted notifications
+            // (no specific UserId) skip push for now.
+            if (payload.UserId is { } uid && uid != Guid.Empty)
+            {
+                var data = new Dictionary<string, string>
+                {
+                    ["kind"] = payload.Kind.ToString(),
+                    ["titleAr"] = payload.TitleAr,
+                    ["titleEn"] = payload.TitleEn,
+                    ["bodyAr"] = payload.BodyAr ?? "",
+                    ["bodyEn"] = payload.BodyEn ?? "",
+                    ["url"] = payload.Url ?? "",
+                };
+                await push.SendToUserAsync(uid, payload.TitleEn, payload.BodyEn ?? "", data, ct);
+            }
         }
         catch (Exception ex)
         {

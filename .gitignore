@@ -49,5 +49,9 @@ pulse_hr_mobile/android/.gradle/
 # Archives
 *.zip
 
+# Firebase secrets — service account private keys, never commit
+**/firebase-adminsdk-*.json
+secrets/
+
 # Misc
 api.log

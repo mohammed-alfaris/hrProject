@@ -36,6 +36,9 @@ builder.Services.AddScoped<JwtService>();
 
 // Notifications — dev: writes "emails" to the logger; prod: swap for an SMTP sender.
 builder.Services.AddScoped<PulseHr.Application.Notifications.IEmailSender, PulseHr.Infrastructure.Notifications.ConsoleEmailSender>();
+// Push: FCM if GOOGLE_APPLICATION_CREDENTIALS or Firebase:CredentialsPath points to a
+// readable service-account JSON; otherwise no-op stub. The sender itself decides.
+builder.Services.AddScoped<PulseHr.Application.Notifications.IPushSender, PulseHr.Infrastructure.Notifications.FcmPushSender>();
 builder.Services.AddScoped<PulseHr.Application.Notifications.INotificationService, PulseHr.Infrastructure.Notifications.NotificationService>();
 
 // Auth options (lockout threshold, password policy, …)

@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
@@ -7,12 +8,26 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 import 'features/auth/auth_provider.dart';
+import 'features/notifications/push_service.dart';
+import 'firebase_options.dart';
 
 void main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: binding);
   await initializeDateFormatting('ar');
   await initializeDateFormatting('en');
+
+  // Firebase init is best-effort — if it throws (e.g. running in a fresh
+  // sandbox that hasn't been configured, or the GoogleService-Info.plist
+  // is missing on iOS), we still want the app to launch with normal
+  // attendance + leaves features working. Push is a non-essential layer.
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    await PushService.registerBackgroundHandler();
+  } catch (e, st) {
+    debugPrint('Firebase init failed (push disabled): $e\n$st');
+  }
+
   runApp(const ProviderScope(child: PulseHrApp()));
 }
 

@@ -12,6 +12,16 @@
 .swiftpm/
 migrate_working_dir/
 
+# Firebase — project-specific config files contain platform API keys.
+# Public-ish (they ship in client binaries anyway) but kept out of git so
+# fresh clones don't accidentally talk to prod Firebase. Regenerate with
+# `flutterfire configure --project=pulsehr-4bb71`.
+lib/firebase_options.dart
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+ios/firebase_app_id_file.json
+**/firebase-adminsdk-*.json
+
 # IntelliJ related
 *.iml
 *.ipr

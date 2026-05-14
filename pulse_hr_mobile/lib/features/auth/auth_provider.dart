@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api_client.dart';
 import '../../core/auth_storage.dart';
+import '../notifications/push_service.dart';
 import 'auth_repository.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
@@ -35,6 +36,9 @@ class AuthNotifier extends Notifier<AuthState> {
     final tokens = await storage.load();
     if (tokens.access != null && tokens.user != null) {
       state = AuthState(user: tokens.user);
+      // Resuming a logged-in session — re-register the FCM token in case it
+      // rotated while the app was killed.
+      PushService.registerToken(ref.read(dioProvider));
     }
   }
 
@@ -46,6 +50,9 @@ class AuthNotifier extends Notifier<AuthState> {
       // Bump the session counter so every user-scoped FutureProvider that watches
       // it re-fetches with the new identity (no stale data from the previous user).
       ref.read(sessionProvider.notifier).state++;
+      // Fire-and-forget push registration so the new user's device-token row
+      // maps to this account. Failure here doesn't block login.
+      PushService.registerToken(ref.read(dioProvider));
       return true;
     } catch (e) {
       state = AuthState(error: e.toString());
