@@ -88,16 +88,16 @@ export function EmployeeDirectoryPage() {
                   <th className="text-start ps-6 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                     {t('employees.columns.employeeInfo')}
                   </th>
-                  <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
+                  <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                     {t('employees.columns.nationalId')}
                   </th>
-                  <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden md:table-cell">
+                  <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden md:table-cell">
                     {t('employees.columns.departmentBranch')}
                   </th>
-                  <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden lg:table-cell">
+                  <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden lg:table-cell">
                     {t('employees.columns.hireDate')}
                   </th>
-                  <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
+                  <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                     {t('employees.columns.status')}
                   </th>
                   <th className="py-3 pe-4 w-12" />
@@ -128,11 +128,11 @@ export function EmployeeDirectoryPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-4 text-center">
                         <span className="numeric text-on-surface">{emp.nationalId}</span>
                       </td>
-                      <td className="px-4 py-4 hidden md:table-cell">
-                        <div className="flex flex-wrap gap-1.5">
+                      <td className="px-4 py-4 hidden md:table-cell text-center">
+                        <div className="flex flex-wrap gap-1.5 justify-center items-center">
                           {emp.department && (
                             <span className="badge badge-dept">{emp.department.name}</span>
                           )}
@@ -144,10 +144,10 @@ export function EmployeeDirectoryPage() {
                           )}
                         </div>
                       </td>
-                      <td className="px-4 py-4 hidden lg:table-cell numeric text-on-surface-variant" dir="ltr">
+                      <td className="px-4 py-4 hidden lg:table-cell text-center numeric text-on-surface-variant" dir="ltr">
                         {emp.hireDate ?? '—'}
                       </td>
-                      <td className="px-4 py-4">
+                      <td className="px-4 py-4 text-center">
                         <EmployeeStatusBadge status={emp.status} />
                       </td>
                       <td className="pe-4 py-4 text-end" onClick={(e) => e.stopPropagation()}>
