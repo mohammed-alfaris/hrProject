@@ -370,7 +370,7 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
             e.Property(x => x.PasswordHash).HasMaxLength(500);
             e.Property(x => x.Role).HasMaxLength(50);
             e.Property(x => x.Locale).HasMaxLength(10);
-            e.Property(x => x.FcmToken).HasMaxLength(500);
+            e.Property(x => x.FcmToken).HasMaxLength(1024);
             e.Property(x => x.FcmPlatform).HasMaxLength(20);
             e.HasOne(x => x.Employee).WithOne().HasForeignKey<AppUser>(x => x.EmployeeId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.RefreshTokens).WithOne(r => r.User).HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
@@ -454,7 +454,7 @@ public class PulseHrDbContext(DbContextOptions<PulseHrDbContext> options) : DbCo
         {
             e.ToTable("device_push_tokens");
             e.HasKey(x => x.Id);
-            e.Property(x => x.Token).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Token).HasMaxLength(1024).IsRequired();
             e.Property(x => x.Platform).HasMaxLength(20).IsRequired();
             e.Property(x => x.DeviceModel).HasMaxLength(100);
             e.HasIndex(x => x.Token).IsUnique();

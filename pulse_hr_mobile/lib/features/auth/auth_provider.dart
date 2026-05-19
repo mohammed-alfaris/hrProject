@@ -72,6 +72,11 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   Future<void> logout() async {
+    // Best-effort: drop the device's FCM registration so the next user signing
+    // in on this device doesn't inherit pushes addressed to the previous user.
+    // Must happen *before* clearing auth state — the DELETE call needs the
+    // current access token to authenticate.
+    await PushService.unregister(ref.read(dioProvider));
     await ref.read(authRepositoryProvider).logout();
     state = const AuthState();
     // Same idea on logout — stop the next signed-in user from inheriting our cache.

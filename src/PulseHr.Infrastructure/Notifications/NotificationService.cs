@@ -38,31 +38,33 @@ public class NotificationService(
             // the recipient's stored Locale (set by the mobile on login + toggle);
             // falls back to English when not set. The data payload always carries
             // both languages so the in-app inbox can render whichever locale is
-            // active at view time. Role-targeted notifications skip push.
+            // active at view time.
+            var data = new Dictionary<string, string>
+            {
+                ["kind"] = payload.Kind.ToString(),
+                ["titleAr"] = payload.TitleAr,
+                ["titleEn"] = payload.TitleEn,
+                ["bodyAr"] = payload.BodyAr ?? "",
+                ["bodyEn"] = payload.BodyEn ?? "",
+                ["url"] = payload.Url ?? "",
+                ["imageUrl"] = payload.ImageUrl ?? "",
+            };
+
             if (payload.UserId is { } uid && uid != Guid.Empty)
             {
-                var locale = await db.AppUsers
-                    .Where(u => u.Id == uid)
-                    .Select(u => u.Locale)
-                    .FirstOrDefaultAsync(ct);
-                var useAr = string.Equals(locale, "ar", StringComparison.OrdinalIgnoreCase);
-                var pushTitle = useAr ? payload.TitleAr : payload.TitleEn;
-                var pushBody = useAr ? (payload.BodyAr ?? "") : (payload.BodyEn ?? "");
-                // Fallback if the picked language was empty (e.g. body only set on one side).
-                if (string.IsNullOrWhiteSpace(pushTitle)) pushTitle = useAr ? payload.TitleEn : payload.TitleAr;
-                if (string.IsNullOrWhiteSpace(pushBody)) pushBody = useAr ? (payload.BodyEn ?? "") : (payload.BodyAr ?? "");
-
-                var data = new Dictionary<string, string>
+                await PushLocalizedAsync(uid, payload, data, ct);
+            }
+            else if (!string.IsNullOrEmpty(payload.Role))
+            {
+                // Role broadcast: fan out to every user holding the role.
+                var roleUserIds = await db.AppUsers
+                    .Where(u => u.Role == payload.Role)
+                    .Select(u => u.Id)
+                    .ToListAsync(ct);
+                foreach (var rid in roleUserIds)
                 {
-                    ["kind"] = payload.Kind.ToString(),
-                    ["titleAr"] = payload.TitleAr,
-                    ["titleEn"] = payload.TitleEn,
-                    ["bodyAr"] = payload.BodyAr ?? "",
-                    ["bodyEn"] = payload.BodyEn ?? "",
-                    ["url"] = payload.Url ?? "",
-                    ["imageUrl"] = payload.ImageUrl ?? "",
-                };
-                await push.SendToUserAsync(uid, pushTitle, pushBody, data, payload.ImageUrl, ct);
+                    await PushLocalizedAsync(rid, payload, data, ct);
+                }
             }
         }
         catch (Exception ex)
@@ -70,6 +72,21 @@ public class NotificationService(
             // Never block the business workflow on notification failure.
             logger.LogWarning(ex, "Notification dispatch failed for kind {Kind}", payload.Kind);
         }
+    }
+
+    private async Task PushLocalizedAsync(Guid userId, NotificationPayload payload,
+        IDictionary<string, string> data, CancellationToken ct)
+    {
+        var locale = await db.AppUsers
+            .Where(u => u.Id == userId)
+            .Select(u => u.Locale)
+            .FirstOrDefaultAsync(ct);
+        var useAr = string.Equals(locale, "ar", StringComparison.OrdinalIgnoreCase);
+        var pushTitle = useAr ? payload.TitleAr : payload.TitleEn;
+        var pushBody = useAr ? (payload.BodyAr ?? "") : (payload.BodyEn ?? "");
+        if (string.IsNullOrWhiteSpace(pushTitle)) pushTitle = useAr ? payload.TitleEn : payload.TitleAr;
+        if (string.IsNullOrWhiteSpace(pushBody)) pushBody = useAr ? (payload.BodyEn ?? "") : (payload.BodyAr ?? "");
+        await push.SendToUserAsync(userId, pushTitle, pushBody, data, payload.ImageUrl, ct);
     }
 }
 
