@@ -10,6 +10,7 @@ import { employeeService } from '../../../services/employees'
 import type { ApiAdjustment } from '../../../services/employees'
 import { attendanceService } from '../../../services/attendance'
 import { leavesService, earlyLeavesService, type EarlyLeaveRequest } from '../../../services/leaves'
+import { useAuthStore } from '../../../store/authStore'
 
 const TABS = ['personal', 'contract', 'salary', 'adjustments', 'leaveHistory', 'attendance'] as const
 type Tab = typeof TABS[number]
@@ -72,11 +73,20 @@ export function EmployeeProfilePage() {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const user = useAuthStore(s => s.user)
+  const canTerminate = user?.role === 'SuperAdmin' || user?.role === 'HRAdmin'
   const [activeTab, setActiveTab] = useState<Tab>('personal')
   const [salaryModalOpen, setSalaryModalOpen] = useState(false)
   const [newBasic, setNewBasic] = useState('')
   const [newSscDeclared, setNewSscDeclared] = useState('')
   const [newEffective, setNewEffective] = useState('')
+
+  // Terminate state
+  const [terminateModalOpen, setTerminateModalOpen] = useState(false)
+  const [terminationDate, setTerminationDate] = useState('')
+  const [terminationReason, setTerminationReason] = useState('')
+  const [encashLeave, setEncashLeave] = useState(false)
+  const [terminateResult, setTerminateResult] = useState<{ eosGratuity: number; leaveEncashment: number; totalPayout: number; currency: string } | null>(null)
 
   // Adjustments state
   const [adjModalOpen, setAdjModalOpen] = useState(false)
@@ -203,6 +213,28 @@ export function EmployeeProfilePage() {
     },
   })
 
+  const terminateMutation = useMutation({
+    mutationFn: () => employeeService.terminate(id!, {
+      terminationDate,
+      reason: terminationReason || undefined,
+      encashUnusedAnnualLeave: encashLeave,
+    }),
+    onSuccess: (data) => setTerminateResult(data),
+  })
+
+  const closeTerminateModal = () => {
+    if (terminateResult) {
+      qc.invalidateQueries({ queryKey: ['employee', id] })
+      navigate('/employees')
+    }
+    setTerminateModalOpen(false)
+    setTerminateResult(null)
+    setTerminationDate('')
+    setTerminationReason('')
+    setEncashLeave(false)
+    terminateMutation.reset()
+  }
+
   if (isLoading) return <div className="flex justify-center py-24"><LoadingSpinner /></div>
   if (!emp) return <div className="py-24 text-center text-on-surface-variant">{t('employees.profile.notFound')}</div>
 
@@ -265,6 +297,12 @@ export function EmployeeProfilePage() {
               <span className="material-symbols-outlined text-base">edit</span>
               {t('common.edit')}
             </button>
+            {canTerminate && emp.status === 'Active' && (
+              <button onClick={() => setTerminateModalOpen(true)} className="btn-danger">
+                <span className="material-symbols-outlined text-base">person_remove</span>
+                {t('employees.terminate.button')}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -924,6 +962,103 @@ export function EmployeeProfilePage() {
             </p>
           )}
         </div>
+      </Modal>
+
+      {/* Terminate Employee Modal */}
+      <Modal
+        open={terminateModalOpen}
+        onClose={closeTerminateModal}
+        title={t('employees.terminate.modalTitle')}
+        footer={
+          terminateResult ? (
+            <button className="btn-primary" onClick={closeTerminateModal}>
+              {t('employees.terminate.done')}
+            </button>
+          ) : (
+            <>
+              <button className="btn-secondary" onClick={closeTerminateModal}>{t('common.cancel')}</button>
+              <button
+                className="btn-danger"
+                disabled={!terminationDate || terminateMutation.isPending}
+                onClick={() => terminateMutation.mutate()}
+              >
+                {terminateMutation.isPending
+                  ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  : <span className="material-symbols-outlined text-base">person_remove</span>}
+                {terminateMutation.isPending ? t('employees.terminate.confirming') : t('employees.terminate.confirm')}
+              </button>
+            </>
+          )
+        }
+      >
+        {terminateResult ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 p-4 bg-success/5 rounded-xl border border-success/20">
+              <span className="material-symbols-outlined text-success text-3xl">check_circle</span>
+              <p className="font-semibold text-on-surface">{t('employees.terminate.successTitle')}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30">
+                <p className="text-label-sm text-on-surface-variant mb-1">{t('employees.terminate.eosGratuity')}</p>
+                <p className="numeric text-h3 font-bold text-on-surface">{terminateResult.eosGratuity.toFixed(3)} {terminateResult.currency}</p>
+              </div>
+              <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/30">
+                <p className="text-label-sm text-on-surface-variant mb-1">{t('employees.terminate.leaveEncashment')}</p>
+                <p className="numeric text-h3 font-bold text-on-surface">{terminateResult.leaveEncashment.toFixed(3)} {terminateResult.currency}</p>
+              </div>
+            </div>
+            <div className="p-4 rounded-xl bg-primary-container/5 border border-primary-container/20">
+              <p className="text-label-sm text-on-surface-variant mb-1">{t('employees.terminate.totalPayout')}</p>
+              <p className="numeric text-h2 font-bold text-primary-container">{terminateResult.totalPayout.toFixed(3)} {terminateResult.currency}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-body-sm text-error">{t('employees.terminate.modalSubtitle')}</p>
+            <div className="space-y-1">
+              <label className="text-label-md text-on-surface">{t('employees.terminate.terminationDate')}</label>
+              <input
+                type="date"
+                value={terminationDate}
+                onChange={e => setTerminationDate(e.target.value)}
+                className="input-field"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-label-md text-on-surface">
+                {t('employees.terminate.reason')}
+                <span className="text-xs text-on-surface-variant ms-1 font-normal">({t('common.optional')})</span>
+              </label>
+              <textarea
+                value={terminationReason}
+                onChange={e => setTerminationReason(e.target.value)}
+                placeholder={t('employees.terminate.reasonPlaceholder')}
+                className="input-field"
+                rows={3}
+              />
+            </div>
+            <div className="flex items-start gap-3 p-3 rounded-lg bg-surface-container-low">
+              <input
+                type="checkbox"
+                id="encashLeave"
+                checked={encashLeave}
+                onChange={e => setEncashLeave(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-primary-container"
+              />
+              <div>
+                <label htmlFor="encashLeave" className="text-label-md text-on-surface cursor-pointer">
+                  {t('employees.terminate.encashLeave')}
+                </label>
+                <p className="text-xs text-on-surface-variant mt-0.5">{t('employees.terminate.encashLeaveHint')}</p>
+              </div>
+            </div>
+            {terminateMutation.isError && (
+              <p className="text-error text-body-sm">
+                {(terminateMutation.error as any)?.response?.data?.error ?? t('common.unexpectedError')}
+              </p>
+            )}
+          </div>
+        )}
       </Modal>
 
       {/* Add Salary Change Modal */}
