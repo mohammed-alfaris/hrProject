@@ -6,6 +6,7 @@ using PulseHr.Api.Localization;
 using PulseHr.Api.Middleware;
 using PulseHr.Api.Resources;
 using PulseHr.Application.Leaves.Services;
+using PulseHr.Application.Payroll.Services;
 using PulseHr.Domain.Entities;
 using PulseHr.Domain.Enums;
 using PulseHr.Infrastructure.Persistence;
@@ -15,7 +16,7 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/employees")]
 [Authorize]
-public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedResources> loc, LeaveBalanceService leaveSvc) : ControllerBase
+public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedResources> loc, LeaveBalanceService leaveSvc, SscCalculationService sscSvc) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(
@@ -458,15 +459,12 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             var sscSettings = allSsc.FirstOrDefault(s => s.EffectiveYear == yr)
                 ?? allSsc.OrderByDescending(s => s.EffectiveYear).First();
 
-            var sscBase      = Math.Min(declaredSalary, sscSettings.MonthlyCapJod);
-            var sscCapApplied = declaredSalary > sscSettings.MonthlyCapJod;
-
-            // For the hire month prorate SSC base as well
-            if (partial)
-                sscBase = Math.Round(sscBase * workedDays / totalDays, 3, MidpointRounding.AwayFromZero);
-
-            var sscEmployee = Math.Round(sscBase * sscSettings.EmployeeRate, 3, MidpointRounding.AwayFromZero);
-            var sscEmployer = Math.Round(sscBase * sscSettings.EmployerRate, 3, MidpointRounding.AwayFromZero);
+            var sscResult    = sscSvc.CalculateProrated(declaredSalary, sscSettings.EmployeeRate,
+                                   sscSettings.EmployerRate, sscSettings.MonthlyCapJod, workedDays, totalDays);
+            var sscBase      = sscResult.SscBase;
+            var sscCapApplied = sscResult.CapApplied;
+            var sscEmployee  = sscResult.EmployeeShare;
+            var sscEmployer  = sscResult.EmployerShare;
 
             // Tax: annualize on FULL monthly rate (not prorated), using the year's brackets
             var brackets  = allBrackets.Where(b => b.EffectiveYear == yr).OrderBy(b => b.SortOrder).ToList();
