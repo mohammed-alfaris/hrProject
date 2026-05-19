@@ -302,7 +302,6 @@ export function EmployeeProfilePage() {
               <Field label={t('employees.columns.email')} value={emp.email} />
               <Field label={t('employees.columns.hireDate')} value={emp.hireDate} />
               <Field label={t('employees.columns.department')} value={emp.department?.name} />
-              <Field label={t('employees.columns.branch')} value={emp.branch?.name} />
               <Field label={t('employees.columns.jobTitle')} value={emp.jobTitle?.name} />
               <Field label={t('employees.columns.manager')} value={emp.manager?.displayName ?? '—'} />
               {emp.maritalStatus === 'Married' && (
@@ -310,15 +309,7 @@ export function EmployeeProfilePage() {
                   value={emp.isSpouseWorking ? t('employees.form.spouseWorking') : t('employees.form.spouseNotWorking')} />
               )}
               <Field label={t('employees.form.addressLine')} value={emp.addressLine ?? '—'} />
-              <Field label={t('employees.form.city')} value={emp.city ?? '—'} />
-              <Field label={t('employees.form.emergencyContactName')} value={emp.emergencyContactName ?? '—'} />
-              <Field label={t('employees.form.emergencyContactPhone')} value={emp.emergencyContactPhone ?? '—'} numeric />
-              <Field label={t('employees.form.bankName')} value={emp.bankName ?? '—'} />
               <Field label={t('employees.form.bankIban')} value={emp.bankIban ?? '—'} numeric />
-              <Field label={t('employees.form.nationalIdExpiry')} value={emp.nationalIdExpiry ?? '—'} numeric />
-              <Field label={t('employees.form.passportNumber')} value={emp.passportNumber ?? '—'} numeric />
-              <Field label={t('employees.form.passportExpiry')} value={emp.passportExpiry ?? '—'} numeric />
-              <Field label={t('employees.columns.sscExempt')} value={emp.isSscExempt ? t('common.yes') : t('common.no')} />
             </div>
           )}
 

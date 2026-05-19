@@ -172,6 +172,14 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             && await db.Employees.AnyAsync(e => e.NationalId == req.NationalId))
             return Conflict(new { error = loc["NationalIdExists"].Value });
 
+        // Branch is required at the data layer (geofencing, etc.) but the admin
+        // form no longer asks for it. Default to the org's first branch when
+        // the client doesn't send one.
+        var resolvedBranchId = req.BranchId
+            ?? await db.Branches.OrderBy(b => b.Id).Select(b => (Guid?)b.Id).FirstOrDefaultAsync();
+        if (resolvedBranchId == null)
+            return BadRequest(new { error = "NoBranchConfigured" });
+
         var employee = new Employee
         {
             Id = Guid.NewGuid(),
@@ -199,7 +207,7 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             Email = req.Email,
             DepartmentId = req.DepartmentId,
             JobTitleId = req.JobTitleId,
-            BranchId = req.BranchId,
+            BranchId = resolvedBranchId,
             ManagerId = req.ManagerId,
             HireDate = req.HireDate,
             IsSscExempt = req.IsSscExempt,
