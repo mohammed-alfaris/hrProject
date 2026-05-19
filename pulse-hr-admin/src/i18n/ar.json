@@ -147,6 +147,7 @@
       "nationalId": "الرقم الوطني",
       "sscNumber": "رقم الضمان الاجتماعي",
       "departmentBranch": "القسم والفرع",
+      "hireDate": "تاريخ التعيين",
       "baseSalary": "الراتب الأساسي (د.أ)",
       "status": "الحالة",
       "actions": "إجراءات",

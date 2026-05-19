@@ -147,6 +147,7 @@
       "nationalId": "National ID",
       "sscNumber": "SSC Number",
       "departmentBranch": "Department & Branch",
+      "hireDate": "Hire Date",
       "baseSalary": "Base Salary (JOD)",
       "status": "Status",
       "actions": "Actions",

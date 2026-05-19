@@ -94,6 +94,9 @@ export function EmployeeDirectoryPage() {
                   <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden md:table-cell">
                     {t('employees.columns.departmentBranch')}
                   </th>
+                  <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden lg:table-cell">
+                    {t('employees.columns.hireDate')}
+                  </th>
                   <th className="text-start px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                     {t('employees.columns.status')}
                   </th>
@@ -103,7 +106,7 @@ export function EmployeeDirectoryPage() {
               <tbody className="divide-y divide-outline-variant/20">
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={5}>
+                    <td colSpan={6}>
                       <EmptyState icon="search" title={t('common.noResults')} />
                     </td>
                   </tr>
@@ -140,6 +143,9 @@ export function EmployeeDirectoryPage() {
                             </span>
                           )}
                         </div>
+                      </td>
+                      <td className="px-4 py-4 hidden lg:table-cell numeric text-on-surface-variant" dir="ltr">
+                        {emp.hireDate ?? '—'}
                       </td>
                       <td className="px-4 py-4">
                         <EmployeeStatusBadge status={emp.status} />
