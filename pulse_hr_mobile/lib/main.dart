@@ -1,4 +1,11 @@
+// TODO(devops): `lib/firebase_options.dart` ships as a placeholder. Run
+// `flutterfire configure --project=pulsehr-4bb71` once to generate the real
+// per-platform config. Until then push notifications are disabled (the
+// try/catch around Firebase.initializeApp below swallows the
+// UnsupportedError thrown by the placeholder).
+
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
@@ -17,15 +24,17 @@ void main() async {
   await initializeDateFormatting('ar');
   await initializeDateFormatting('en');
 
-  // Firebase init is best-effort — if it throws (e.g. running in a fresh
-  // sandbox that hasn't been configured, or the GoogleService-Info.plist
-  // is missing on iOS), we still want the app to launch with normal
-  // attendance + leaves features working. Push is a non-essential layer.
+  // Firebase init is best-effort. The placeholder firebase_options.dart throws
+  // UnsupportedError until the developer runs `flutterfire configure`; we
+  // catch it here so the app still launches with full attendance + leaves
+  // functionality. Push is the only feature that requires Firebase.
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
     await PushService.registerBackgroundHandler();
   } catch (e, st) {
-    debugPrint('Firebase init failed (push disabled): $e\n$st');
+    if (kDebugMode) {
+      debugPrint('Firebase init skipped (push disabled): $e\n$st');
+    }
   }
 
   runApp(const ProviderScope(child: PulseHrApp()));
