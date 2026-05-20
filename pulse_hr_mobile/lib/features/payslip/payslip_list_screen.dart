@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/l10n.dart';
 import '../../core/tokens.dart';
+import '../../shared/widgets/error_view.dart';
 import '../../shared/widgets/num_text.dart';
 import '../auth/auth_provider.dart';
 import '../employees/employee_repository.dart';
@@ -74,7 +75,10 @@ class PayslipListScreen extends ConsumerWidget {
               );
             },
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('$e')),
+            error: (e, _) => ErrorView(
+              error: e,
+              onRetry: () => ref.invalidate(myPayslipsProvider),
+            ),
           )),
         ],
       ),

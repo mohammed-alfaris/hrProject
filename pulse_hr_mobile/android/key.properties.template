@@ -1,0 +1,19 @@
+# Release signing config for PulseHR mobile.
+#
+# To produce an upload-signed APK / AAB:
+#   1. Generate a keystore (one-time, store it somewhere safe + back it up):
+#        keytool -genkey -v -keystore ~/keys/pulse-hr-upload.jks \
+#            -keyalg RSA -keysize 2048 -validity 10000 \
+#            -alias pulsehr
+#   2. Copy this file to `android/key.properties` and fill in real values.
+#   3. Build:
+#        flutter build apk --release \
+#            --dart-define=API_BASE_URL=https://hr.pulsejo.com/api/v1 \
+#            --obfuscate --split-debug-info=build/symbols
+#
+# DO NOT commit key.properties or the .jks itself. Both are gitignored.
+
+storeFile=/absolute/path/to/pulse-hr-upload.jks
+storePassword=CHANGEME
+keyAlias=pulsehr
+keyPassword=CHANGEME

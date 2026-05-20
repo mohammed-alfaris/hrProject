@@ -1,11 +1,17 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 class Env {
-  /// Base URL for the .NET API.
+  /// Base URL for the .NET API. Defaults to the production host but can be
+  /// overridden at build time:
   ///
-  /// For physical Android devices, run `adb reverse tcp:5097 tcp:5097` so the
-  /// phone's `localhost:5097` is tunneled to the laptop. Same flag works on
-  /// iOS sim, desktop, and web. Android emulator users can change this back to
-  /// `10.0.2.2:5097` if they prefer not to use adb reverse.
-  static String get apiBaseUrl => 'http://181.215.205.144:5097';
+  ///   flutter build apk --dart-define=API_BASE_URL=https://hr.pulsejo.com/api/v1
+  ///
+  /// For local dev against a laptop, pass e.g.
+  /// `--dart-define=API_BASE_URL=http://10.0.2.2:5097/api/v1` on the Android
+  /// emulator (and `adb reverse tcp:5097 tcp:5097` for a physical device).
+  ///
+  /// Note: production must remain HTTPS — cleartext traffic is blocked by the
+  /// release network-security-config.
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://hr.pulsejo.com/api/v1',
+  );
 }

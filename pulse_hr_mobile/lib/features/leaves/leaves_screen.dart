@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/l10n.dart';
 import '../../core/tokens.dart';
+import '../../shared/widgets/error_view.dart';
 import '../../shared/widgets/num_text.dart';
 import '../../shared/widgets/status_pill.dart';
 import '../auth/auth_provider.dart';
@@ -180,7 +181,11 @@ class _LeavesPane extends ConsumerWidget {
               ]);
             },
             loading: () => const SizedBox(height: 200, child: Center(child: CircularProgressIndicator())),
-            error: (e, _) => Text('$e'),
+            error: (e, _) => ErrorView(
+              error: e,
+              compact: true,
+              onRetry: () => ref.invalidate(myBalanceProvider(year)),
+            ),
           ),
           const SizedBox(height: 18),
           requests.when(
@@ -199,7 +204,11 @@ class _LeavesPane extends ConsumerWidget {
               );
             },
             loading: () => const Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()),
-            error: (e, _) => Text('$e'),
+            error: (e, _) => ErrorView(
+              error: e,
+              compact: true,
+              onRetry: () => ref.invalidate(myRequestsProvider),
+            ),
           ),
         ],
       ),
@@ -274,7 +283,11 @@ class _EarlyLeavesPane extends ConsumerWidget {
               );
             },
             loading: () => const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
-            error: (e, _) => Text('$e'),
+            error: (e, _) => ErrorView(
+              error: e,
+              compact: true,
+              onRetry: () => ref.invalidate(earlyLeaveMineProvider),
+            ),
           ),
         ],
       ),

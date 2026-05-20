@@ -28,8 +28,6 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>PulseHR uses the camera to scan the kiosk QR code for attendance check-in and check-out.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>PulseHR needs your location to record attendance check-in and check-out at your workplace.</string>
 	<key>UIApplicationSceneManifest</key>

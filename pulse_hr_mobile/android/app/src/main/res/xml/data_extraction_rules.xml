@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ data-extraction policy.
+
+  PulseHR stores auth tokens in EncryptedSharedPreferences and a user-profile
+  blob in SharedPreferences. None of that should leave the device — tokens are
+  bound to the install and would be invalid on any other device anyway, and
+  the profile blob is fetched fresh on next login.
+
+  Opting fully out of both Auto Backup (cloud) and Device-to-Device transfer.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>
