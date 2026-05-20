@@ -208,6 +208,7 @@ export function EmployeeFormPage() {
       departmentId: form.departmentId || null,
       jobTitleId: form.jobTitleId || null,
       managerId: form.managerId || null,
+      hireDate: form.hireDate || null,
       status: employee?.status ?? 'Active',
     }),
     onSuccess: () => {
@@ -342,7 +343,7 @@ export function EmployeeFormPage() {
               </Field>
               <Field label={t('employees.form.hireDate')} name="hireDate" type="date" required>
                 <input type="date" value={form.hireDate} onChange={(e) => setField('hireDate', e.target.value)}
-                  className="input-field" required readOnly={isEdit} />
+                  className="input-field" required />
               </Field>
             </div>
           )}
