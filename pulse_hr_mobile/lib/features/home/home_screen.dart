@@ -756,7 +756,7 @@ class _LeavesListCard extends StatelessWidget {
             if (subtitle != null) ...[
               const SizedBox(height: 4),
               Padding(
-                padding: const EdgeInsets.only(left: 14, right: 14),
+                padding: const EdgeInsetsDirectional.only(start: 14, end: 14),
                 child: Text(subtitle!, style: const TextStyle(color: T.ink500, fontSize: 12)),
               ),
             ],

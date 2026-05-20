@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart' as ph;
 
 import '../../core/l10n.dart';
 import '../auth/auth_provider.dart';
@@ -44,16 +47,43 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     await _controller.stop();
 
     try {
-      // Permission + GPS
+      final l = L(ref.read(localeProvider));
+
+      // Permission: show rationale before the system prompt so the user
+      // understands why we need location for check-in.
       var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
-        throw Exception(L(ref.read(localeProvider)).permissionNeeded);
+      if (perm == LocationPermission.denied) {
+        if (!mounted) return;
+        final ok = await _showPermissionRationale(context, l);
+        if (!ok) {
+          throw _GpsAbort(l.isAr ? 'تم إلغاء الإذن' : 'Permission cancelled');
+        }
+        perm = await Geolocator.requestPermission();
       }
+
+      // "Don't ask again" path on Android, "Denied" on iOS Settings — we can't
+      // re-prompt; route the user to system settings explicitly.
+      if (perm == LocationPermission.deniedForever) {
+        if (!mounted) return;
+        await _showOpenSettingsDialog(context, l);
+        throw _GpsAbort(l.permissionNeeded);
+      }
+      if (perm == LocationPermission.denied) {
+        throw _GpsAbort(l.permissionNeeded);
+      }
+
       if (!await Geolocator.isLocationServiceEnabled()) {
-        throw Exception(L(ref.read(localeProvider)).permissionNeeded);
+        throw _GpsAbort(l.permissionNeeded);
       }
-      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.high);
+
+      // 15-second cap — better to surface a "GPS unavailable" message than
+      // hang on the busy spinner forever indoors.
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
 
       final res = await ref.read(attendanceRepoProvider).scanQr(
         qrPayload: raw,
@@ -76,11 +106,82 @@ class _QrScanScreenState extends ConsumerState<QrScanScreen> {
     }
   }
 
+  Future<bool> _showPermissionRationale(BuildContext context, L l) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(l.isAr ? 'إذن الموقع مطلوب' : 'Location permission needed'),
+        content: Text(
+          l.isAr
+              ? 'نستخدم موقعك للتحقق من أنك داخل نطاق فرعك عند تسجيل الحضور والانصراف. لا يتم تتبّع موقعك في الخلفية.'
+              : 'PulseHR uses your location to confirm you are inside your branch when checking in and out. We never track your location in the background.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(false),
+            child: Text(l.isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(c).pop(true),
+            child: Text(l.isAr ? 'متابعة' : 'Continue'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _showOpenSettingsDialog(BuildContext context, L l) async {
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(l.isAr ? 'تم رفض إذن الموقع' : 'Location permission denied'),
+        content: Text(
+          l.isAr
+              ? 'لا يمكننا طلب الإذن مرة أخرى من داخل التطبيق. افتح الإعدادات وفعّل إذن الموقع لـ PulseHR، ثم عد هنا وأعد المسح.'
+              : "We can't ask again from inside the app. Open Settings, grant Location to PulseHR, then come back and re-scan.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(),
+            child: Text(l.isAr ? 'إغلاق' : 'Close'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.of(c).pop();
+              await ph.openAppSettings();
+            },
+            child: Text(l.isAr ? 'فتح الإعدادات' : 'Open Settings'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Map server error codes (returned by /attendance/qr/scan as `{ "error": "..." }`)
   /// to a localized message. Falls back to a generic message for unknown errors so the
   /// user never sees the raw Dio exception text.
   String _friendlyError(Object e, L l) {
+    // Local/GPS aborts thrown above already carry a localized message.
+    if (e is _GpsAbort) return e.message;
+    if (e is TimeoutException) {
+      return l.isAr
+          ? 'تعذّر تحديد موقعك في الوقت المتاح. حاول في منطقة مفتوحة وأعد المسح.'
+          : "Couldn't get a GPS fix in time. Try again outdoors or near a window.";
+    }
     if (e is DioException) {
+      // Network-layer failures: surface a retryable hint, not the Dio class name.
+      switch (e.type) {
+        case DioExceptionType.connectionError:
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+        case DioExceptionType.receiveTimeout:
+          return l.isAr
+              ? 'تعذّر الاتصال بالخادم. تحقق من الإنترنت وأعد المسح.'
+              : "Couldn't reach the server. Check your connection and re-scan.";
+        default:
+          break;
+      }
       final data = e.response?.data;
       final code = (data is Map ? data['error'] : null)?.toString();
       switch (code) {
@@ -267,3 +368,13 @@ Future<void> showExtensionDialog(BuildContext context, WidgetRef ref, Map<String
   }
 }
 
+/// Sentinel for "user-visible GPS / permission cancellation" so the catch
+/// block can surface the localized message without trimming an
+/// `Exception: ` prefix. Distinct from server-side errors which arrive as
+/// DioException and are mapped separately.
+class _GpsAbort implements Exception {
+  final String message;
+  _GpsAbort(this.message);
+  @override
+  String toString() => message;
+}

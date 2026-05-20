@@ -110,7 +110,10 @@ class _LeaveRequestSheetState extends ConsumerState<LeaveRequestSheet> {
                 ),
               ),
               loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text('$e'),
+              error: (e, _) => Text(
+                l.isAr ? 'تعذّر تحميل أنواع الإجازات' : "Couldn't load leave types",
+                style: const TextStyle(color: T.stRedFg, fontSize: 12),
+              ),
             ),
 
             const SizedBox(height: 14),

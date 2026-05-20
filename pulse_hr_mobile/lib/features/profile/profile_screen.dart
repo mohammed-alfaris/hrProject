@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/l10n.dart';
 import '../../core/tokens.dart';
+import '../../shared/widgets/error_view.dart';
 import '../auth/auth_provider.dart';
 import '../home/home_screen.dart';
 
@@ -109,7 +110,10 @@ class ProfileScreen extends ConsumerWidget {
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
+        error: (e, _) => ErrorView(
+          error: e,
+          onRetry: () => ref.invalidate(homeMeProvider),
+        ),
       ),
     );
   }

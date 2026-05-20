@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/l10n.dart';
 import '../../core/tokens.dart';
+import '../../shared/widgets/error_view.dart';
 import '../../shared/widgets/num_text.dart';
 import '../../shared/widgets/status_pill.dart';
 import '../auth/auth_provider.dart';
@@ -244,7 +245,10 @@ class _DailyTable extends ConsumerWidget {
         );
       },
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: T.stRedFg))),
+      error: (e, _) => ErrorView(
+        error: e,
+        onRetry: () => ref.invalidate(attMonthRecords((year: year, month: month))),
+      ),
       ),
     );
   }
@@ -353,7 +357,10 @@ class _MonthlyTable extends ConsumerWidget {
         );
       },
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: T.stRedFg))),
+      error: (e, _) => ErrorView(
+        error: e,
+        onRetry: () => ref.invalidate(attYearRecords(year)),
+      ),
       ),
     );
   }
