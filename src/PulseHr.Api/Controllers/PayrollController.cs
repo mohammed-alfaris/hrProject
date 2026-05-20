@@ -20,13 +20,15 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
     PulseHr.Application.Notifications.INotificationService notify) : ControllerBase
 {
     [HttpGet("runs")]
-    public async Task<IActionResult> ListRuns([FromQuery] int? year)
+    public async Task<IActionResult> ListRuns([FromQuery] int? year, [FromQuery] int page = 1, [FromQuery] int pageSize = 24)
     {
         var query = db.PayrollRuns.AsQueryable();
         if (year.HasValue) query = query.Where(r => r.Year == year);
 
+        var total = await query.CountAsync();
         var runs = await query
             .OrderByDescending(r => r.Year).ThenByDescending(r => r.Month)
+            .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(r => new
             {
                 r.Id, r.Month, r.Year, r.RunDate, r.Status,
@@ -35,20 +37,19 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
             })
             .ToListAsync();
 
-        return Ok(runs);
+        return Ok(new { total, page, pageSize, runs });
     }
 
     [HttpPost("runs")]
     public async Task<IActionResult> CreateRun([FromBody] CreatePayrollRunRequest req)
     {
-        // Validate the target month: 1-12, year reasonable, not more than 1 month in the future.
         if (req.Month < 1 || req.Month > 12 || req.Year < 2020 || req.Year > 2100)
-            return BadRequest(new { error = "InvalidMonthYear" });
+            return BadRequest(new { error = loc["InvalidMonthYear"].Value });
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var requested = new DateOnly(req.Year, req.Month, 1);
         var maxAllowed = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
         if (requested > maxAllowed)
-            return BadRequest(new { error = "FutureMonthNotAllowed" });
+            return BadRequest(new { error = loc["FutureMonthNotAllowed"].Value });
 
         if (await db.PayrollRuns.AnyAsync(r => r.Month == req.Month && r.Year == req.Year))
             return Conflict(new { error = loc["PayrollRunExists"].Value });
@@ -58,8 +59,9 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         var sscSettings = await db.SscSettings
             .Where(s => s.EffectiveYear <= req.Year && s.IsActive)
             .OrderByDescending(s => s.EffectiveYear)
-            .FirstOrDefaultAsync()
-            ?? new SscSettings { EmployeeRate = 0.075m, EmployerRate = 0.1425m, MonthlyCapJod = 3500m };
+            .FirstOrDefaultAsync();
+        if (sscSettings is null)
+            return UnprocessableEntity(new { error = loc["SscSettingsNotFound"].Value });
 
         var yearBrackets = (await db.TaxBrackets
             .Where(t => t.EffectiveYear <= req.Year)
@@ -68,16 +70,18 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
             .GroupBy(t => t.EffectiveYear)
             .OrderByDescending(g => g.Key)
             .FirstOrDefault()?.ToList() ?? [];
+        if (yearBrackets.Count == 0)
+            return UnprocessableEntity(new { error = loc["TaxBracketsNotFound"].Value });
 
         var exemptionRow = await db.TaxExemptions
             .Where(e => e.EffectiveYear <= req.Year)
             .OrderByDescending(e => e.EffectiveYear)
             .Select(e => new { e.IndividualAmount, e.FamilyAmount })
             .FirstOrDefaultAsync();
-        var individualExemption = exemptionRow?.IndividualAmount ?? 0m;
-        if (individualExemption == 0m) individualExemption = 9000m;
-        var familyExemption = exemptionRow?.FamilyAmount ?? individualExemption * 2m;
-        if (familyExemption == 0m) familyExemption = 18000m;
+        if (exemptionRow is null)
+            return UnprocessableEntity(new { error = loc["TaxExemptionNotFound"].Value });
+        var individualExemption = exemptionRow.IndividualAmount;
+        var familyExemption = exemptionRow.FamilyAmount ?? individualExemption * 2m;
 
         var employees = await db.Employees
             .Where(e => e.Status == EmployeeStatus.Active)
@@ -99,11 +103,12 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         };
 
         var bracketDtos = yearBrackets.Select(b => new TaxBracketDto(b.LowerBound, b.UpperBound, b.Rate));
+        var skippedEmployeeIds = new List<Guid>();
 
         foreach (var emp in employees)
         {
             var salary = emp.SalaryStructures.FirstOrDefault(s => s.IsCurrent);
-            if (salary == null) continue;
+            if (salary == null) { skippedEmployeeIds.Add(emp.Id); continue; }
 
             var basic = salary.BasicSalary;
             var allowances = salary.Allowances.Sum(a => a.Amount);
@@ -152,10 +157,14 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
                 TotalBonuses = totalBonuses,
                 OtherDeductions = totalDeductions,
                 NetSalary = net,
+                BankAccount = emp.BankIban,
                 SscCapApplied = sscResult.CapApplied,
                 Status = PayrollEntryStatus.Calculated
             });
         }
+
+        if (run.Entries.Count == 0)
+            return UnprocessableEntity(new { error = loc["PayrollRunNoEntries"].Value });
 
         run.TotalGross = run.Entries.Sum(e => e.GrossSalary);
         run.TotalSscEmployee = run.Entries.Sum(e => e.SscEmployeeShare);
@@ -167,15 +176,23 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         await db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetRun), new { id = run.Id },
-            new { run.Id, run.Status, EntryCount = run.Entries.Count });
+            new { run.Id, run.Status, EntryCount = run.Entries.Count,
+                  SkippedCount = skippedEmployeeIds.Count, SkippedEmployeeIds = skippedEmployeeIds });
     }
 
     [HttpGet("runs/{id:guid}")]
     public async Task<IActionResult> GetRun(Guid id)
     {
         var run = await db.PayrollRuns
-            .Include(r => r.Entries).ThenInclude(e => e.Employee)
-            .FirstOrDefaultAsync(r => r.Id == id);
+            .Where(r => r.Id == id)
+            .Select(r => new
+            {
+                r.Id, r.Month, r.Year, r.RunDate, r.Status, r.PaymentStatus, r.PaidOn, r.PaymentNotes,
+                r.TotalGross, r.TotalSscEmployee, r.TotalSscEmployer, r.TotalTax, r.TotalNet,
+                r.ApprovedBy, r.ApprovedAt, r.CreatedBy, r.CreatedAt,
+                EntryCount = r.Entries.Count
+            })
+            .FirstOrDefaultAsync();
 
         if (run == null) return NotFound(new { error = loc["PayrollRunNotFound"].Value });
         return Ok(run);
@@ -249,8 +266,8 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
     {
         var run = await db.PayrollRuns.FindAsync(id);
         if (run == null) return NotFound(new { error = loc["PayrollRunNotFound"].Value });
-        if (run.Status == PayrollRunStatus.Paid)
-            return BadRequest(new { error = "Cannot delete a paid payroll run." });
+        if (run.Status == PayrollRunStatus.Approved || run.Status == PayrollRunStatus.Paid)
+            return BadRequest(new { error = loc["CannotDeleteApprovedRun"].Value });
 
         db.PayrollRuns.Remove(run);
         await db.SaveChangesAsync();
@@ -259,11 +276,13 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
 
     /// <summary>Mark a run's disbursement state. Independent of approval status.</summary>
     [HttpPut("runs/{id:guid}/payment")]
-    [Authorize(Roles = "SuperAdmin,HRAdmin")]
     public async Task<IActionResult> UpdatePayment(Guid id, [FromBody] UpdatePaymentRequest req)
     {
         var run = await db.PayrollRuns.FirstOrDefaultAsync(r => r.Id == id);
-        if (run == null) return NotFound();
+        if (run == null) return NotFound(new { error = loc["PayrollRunNotFound"].Value });
+        if (req.PaymentStatus != PaymentStatus.Unpaid && run.Status != PayrollRunStatus.Approved)
+            return BadRequest(new { error = loc["PayrollRunMustBeApprovedForPayment"].Value });
+
         run.PaymentStatus = req.PaymentStatus;
         run.PaidOn = req.PaymentStatus == PaymentStatus.Paid
             ? (req.PaidOn ?? DateOnly.FromDateTime(DateTime.UtcNow))
@@ -279,7 +298,6 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
     /// HR can post via the JCSS portal manually.
     /// </summary>
     [HttpGet("runs/{id:guid}/ssc-export.csv")]
-    [Authorize(Roles = "SuperAdmin,HRAdmin")]
     public async Task<IActionResult> SscExportCsv(Guid id)
     {
         var run = await db.PayrollRuns
@@ -292,11 +310,11 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         foreach (var entry in run.Entries.OrderBy(e => e.Employee?.EmployeeCode))
         {
             var emp = entry.Employee!;
-            var name = $"{emp.FirstNameAr} {emp.LastNameAr}".Replace(",", " ").Trim();
+            var name = $"{emp.FirstNameAr} {emp.LastNameAr}".Trim();
             var totalContribution = entry.SscEmployeeShare + entry.SscEmployerShare;
-            sb.Append(emp.SscNumber ?? "")
-              .Append(',').Append(emp.NationalId)
-              .Append(',').Append(name)
+            sb.Append(CsvField(emp.SscNumber))
+              .Append(',').Append(CsvField(emp.NationalId))
+              .Append(',').Append(CsvField(name))
               .Append(',').Append(entry.SscBase.ToString("F3"))
               .Append(',').Append(entry.SscEmployeeShare.ToString("F3"))
               .Append(',').Append(entry.SscEmployerShare.ToString("F3"))
@@ -313,7 +331,6 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
     /// across all approved payroll runs in the year.
     /// </summary>
     [HttpGet("annual-tax-return.csv")]
-    [Authorize(Roles = "SuperAdmin,HRAdmin")]
     public async Task<IActionResult> AnnualTaxReturn([FromQuery] int year)
     {
         var rows = await db.PayrollEntries
@@ -340,9 +357,9 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         sb.AppendLine("EmployeeCode,NationalId,Name,AnnualGross,AnnualSscEmployee,AnnualTaxable,AnnualTax");
         foreach (var r in rows)
         {
-            sb.Append(r.EmployeeCode).Append(',')
-              .Append(r.NationalId).Append(',')
-              .Append((r.Name ?? "").Replace(",", " ").Trim()).Append(',')
+            sb.Append(CsvField(r.EmployeeCode)).Append(',')
+              .Append(CsvField(r.NationalId)).Append(',')
+              .Append(CsvField(r.Name)).Append(',')
               .Append(r.Gross.ToString("F3")).Append(',')
               .Append(r.SscEmployee.ToString("F3")).Append(',')
               .Append(r.Taxable.ToString("F3")).Append(',')
@@ -352,6 +369,9 @@ public class PayrollController(PulseHrDbContext db, SscCalculationService ssc, I
         var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
         return File(bytes, "text/csv; charset=utf-8", $"annual-tax-{year}.csv");
     }
+
+    private static string CsvField(string? value)
+        => $"\"{(value ?? string.Empty).Replace("\"", "\"\"")}\"";
 }
 
 public record CreatePayrollRunRequest(int Month, int Year);

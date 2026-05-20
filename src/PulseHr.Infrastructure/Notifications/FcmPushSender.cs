@@ -108,10 +108,21 @@ public class FcmPushSender : IPushSender
             },
             Apns = new ApnsConfig
             {
+                // Apple-required headers for iOS 13+. Without apns-push-type, Apple may
+                // throttle or drop the push silently. Visible alerts use priority 10.
+                Headers = new Dictionary<string, string>
+                {
+                    ["apns-push-type"] = "alert",
+                    ["apns-priority"] = "10",
+                },
                 Aps = new Aps
                 {
                     Sound = "default",
-                    ContentAvailable = true,
+                    Badge = 1,
+                    // ContentAvailable is intentionally NOT set here. Setting it true on
+                    // every visible alert makes iOS treat the push as a "double-purpose"
+                    // (alert + silent wake) which the OS aggressively throttles. Use a
+                    // dedicated silent-push code path if/when we need background wake.
                     MutableContent = imageUrl is not null,  // required for iOS notification-service-extension to render the image
                 },
                 FcmOptions = imageUrl is null ? null : new ApnsFcmOptions { ImageUrl = imageUrl },
@@ -120,7 +131,7 @@ public class FcmPushSender : IPushSender
 
         try
         {
-            var resp = await FirebaseMessaging.DefaultInstance.SendEachForMulticastAsync(message, ct);
+            var resp = await SendWithRetryAsync(message, ct);
             if (resp.FailureCount == 0) return;
 
             // Prune dead tokens so we stop trying.
@@ -130,13 +141,15 @@ public class FcmPushSender : IPushSender
                 var r = resp.Responses[i];
                 if (r.IsSuccess) continue;
                 var ec = r.Exception?.MessagingErrorCode;
-                if (ec is MessagingErrorCode.Unregistered or MessagingErrorCode.InvalidArgument)
+                if (ec is MessagingErrorCode.Unregistered
+                    or MessagingErrorCode.InvalidArgument
+                    or MessagingErrorCode.SenderIdMismatch)
                 {
                     dead.Add(tokens[i]);
                 }
                 else
                 {
-                    _log.LogWarning(r.Exception, "FCM send failed for token {Token}: {Code}", tokens[i], ec);
+                    _log.LogWarning(r.Exception, "FCM send failed for token {TokenSuffix}: {Code}", Tail(tokens[i]), ec);
                 }
             }
             if (dead.Count > 0)
@@ -162,6 +175,39 @@ public class FcmPushSender : IPushSender
             _log.LogError(e, "FCM dispatch failed for user {UserId}.", userId);
         }
     }
+
+    // Retries the multicast send on transient FCM errors (Unavailable/Internal/network).
+    // Per-token errors like Unregistered are returned in the response and handled by the
+    // caller — they should not trigger a retry.
+    private async Task<BatchResponse> SendWithRetryAsync(MulticastMessage message, CancellationToken ct)
+    {
+        var delays = new[] { 200, 600, 1500 };
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await FirebaseMessaging.DefaultInstance.SendEachForMulticastAsync(message, ct);
+            }
+            catch (FirebaseMessagingException ex) when (attempt < delays.Length &&
+                (ex.MessagingErrorCode is MessagingErrorCode.Unavailable
+                    or MessagingErrorCode.Internal))
+            {
+                _log.LogWarning(ex, "FCM transient failure ({Code}); retry {Attempt} in {Delay}ms", ex.MessagingErrorCode, attempt + 1, delays[attempt]);
+                await Task.Delay(delays[attempt], ct);
+            }
+            catch (HttpRequestException ex) when (attempt < delays.Length)
+            {
+                _log.LogWarning(ex, "FCM network failure; retry {Attempt} in {Delay}ms", attempt + 1, delays[attempt]);
+                await Task.Delay(delays[attempt], ct);
+            }
+        }
+    }
+
+    // Tokens are routable identifiers — log only the last 8 chars so they remain
+    // useful for correlating with FCM dashboard reports without leaking the full ID.
+    private static string Tail(string token)
+        => string.IsNullOrEmpty(token) ? "(empty)" :
+           token.Length <= 8 ? token : "…" + token[^8..];
 }
 
 /// <summary>No-op fallback when push is intentionally disabled (dev, tests).</summary>

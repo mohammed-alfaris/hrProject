@@ -308,6 +308,23 @@
       "aboveSscBase": "فوق وعاء الضمان",
       "yearTotals": "إجماليات {{year}}",
       "payslips": "قسائم"
+    },
+    "terminate": {
+      "button": "إنهاء خدمة الموظف",
+      "modalTitle": "إنهاء خدمة الموظف",
+      "modalSubtitle": "هذا الإجراء دائم ولا يمكن التراجع عنه.",
+      "terminationDate": "تاريخ إنهاء الخدمة",
+      "reason": "السبب",
+      "reasonPlaceholder": "سبب اختياري لإنهاء الخدمة",
+      "encashLeave": "صرف رصيد الإجازة السنوية",
+      "encashLeaveHint": "إضافة رصيد الإجازة السنوية المتبقي إلى مستحقات نهاية الخدمة",
+      "confirm": "إنهاء الخدمة",
+      "confirming": "جارٍ إنهاء الخدمة...",
+      "successTitle": "تم إنهاء خدمة الموظف بنجاح",
+      "eosGratuity": "مكافأة نهاية الخدمة",
+      "leaveEncashment": "بدل الإجازة",
+      "totalPayout": "إجمالي المستحقات",
+      "done": "إغلاق"
     }
   },
   "payroll": {

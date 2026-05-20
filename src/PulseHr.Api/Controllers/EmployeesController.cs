@@ -6,6 +6,7 @@ using PulseHr.Api.Localization;
 using PulseHr.Api.Middleware;
 using PulseHr.Api.Resources;
 using PulseHr.Application.Leaves.Services;
+using PulseHr.Application.Payroll.Services;
 using PulseHr.Domain.Entities;
 using PulseHr.Domain.Enums;
 using PulseHr.Infrastructure.Persistence;
@@ -15,7 +16,7 @@ namespace PulseHr.Api.Controllers;
 [ApiController]
 [Route("api/v1/employees")]
 [Authorize]
-public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedResources> loc, LeaveBalanceService leaveSvc) : ControllerBase
+public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedResources> loc, LeaveBalanceService leaveSvc, SscCalculationService sscSvc) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(
@@ -277,6 +278,14 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         var employee = await db.Employees.FindAsync(id);
         if (employee == null) return NotFound(new { error = loc["EmployeeNotFound"].Value });
 
+        // National ID — only update if it changed AND no other employee owns it.
+        if (!string.IsNullOrWhiteSpace(req.NationalId) && req.NationalId != employee.NationalId)
+        {
+            if (await db.Employees.AnyAsync(e => e.Id != id && e.NationalId == req.NationalId))
+                return Conflict(new { error = loc["NationalIdExists"].Value });
+            employee.NationalId = req.NationalId;
+        }
+
         employee.FirstNameAr = req.FirstNameAr;
         employee.LastNameAr = req.LastNameAr;
         employee.FirstNameEn = req.FirstNameEn;
@@ -299,6 +308,8 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         employee.BranchId = req.BranchId;
         // Self-loop guard — an employee can't manage themselves.
         employee.ManagerId = req.ManagerId == id ? null : req.ManagerId;
+        // Hire date — admins can correct it when a record was entered with the wrong date.
+        if (req.HireDate.HasValue) employee.HireDate = req.HireDate.Value;
         employee.Status = req.Status;
         employee.IsSscExempt = req.IsSscExempt;
         employee.UpdatedAt = DateTimeOffset.UtcNow;
@@ -398,7 +409,10 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
 
         var payslips = new List<object>();
         var today    = DateOnly.FromDateTime(DateTime.Today);
-        var cursor   = new DateOnly(employee.HireDate.Year, employee.HireDate.Month, 1);
+        // Only generate the current month onward. Historical months are intentionally
+        // *not* synthesized here — anything before this month should only appear if it
+        // came from a real PayrollRun (which itself is created manually by HR).
+        var cursor   = new DateOnly(today.Year, today.Month, 1);
         var ceiling  = new DateOnly(today.Year, today.Month, 1);
 
         while (cursor <= ceiling)
@@ -458,15 +472,12 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             var sscSettings = allSsc.FirstOrDefault(s => s.EffectiveYear == yr)
                 ?? allSsc.OrderByDescending(s => s.EffectiveYear).First();
 
-            var sscBase      = Math.Min(declaredSalary, sscSettings.MonthlyCapJod);
-            var sscCapApplied = declaredSalary > sscSettings.MonthlyCapJod;
-
-            // For the hire month prorate SSC base as well
-            if (partial)
-                sscBase = Math.Round(sscBase * workedDays / totalDays, 3, MidpointRounding.AwayFromZero);
-
-            var sscEmployee = Math.Round(sscBase * sscSettings.EmployeeRate, 3, MidpointRounding.AwayFromZero);
-            var sscEmployer = Math.Round(sscBase * sscSettings.EmployerRate, 3, MidpointRounding.AwayFromZero);
+            var sscResult    = sscSvc.CalculateProrated(declaredSalary, sscSettings.EmployeeRate,
+                                   sscSettings.EmployerRate, sscSettings.MonthlyCapJod, workedDays, totalDays);
+            var sscBase      = sscResult.SscBase;
+            var sscCapApplied = sscResult.CapApplied;
+            var sscEmployee  = sscResult.EmployeeShare;
+            var sscEmployer  = sscResult.EmployerShare;
 
             // Tax: annualize on FULL monthly rate (not prorated), using the year's brackets
             var brackets  = allBrackets.Where(b => b.EffectiveYear == yr).OrderBy(b => b.SortOrder).ToList();
@@ -667,6 +678,7 @@ public record CreateEmployeeRequest(
 
 public record UpdateEmployeeRequest(
     string FirstNameAr, string LastNameAr, string FirstNameEn, string LastNameEn,
+    string? NationalId,
     PulseHr.Domain.Enums.MaritalStatus? MaritalStatus, bool IsSpouseWorking,
     string? Phone, string? Email,
     string? AddressLine, string? City,
@@ -674,7 +686,7 @@ public record UpdateEmployeeRequest(
     string? BankName, string? BankIban,
     DateOnly? NationalIdExpiry, string? PassportNumber, DateOnly? PassportExpiry,
     Guid? DepartmentId, Guid? JobTitleId, Guid? BranchId,
-    Guid? ManagerId, EmployeeStatus Status, bool IsSscExempt);
+    Guid? ManagerId, DateOnly? HireDate, EmployeeStatus Status, bool IsSscExempt);
 
 public record AddContractRequest(
     ContractType Type, DateOnly StartDate, DateOnly? EndDate, DateOnly? ProbationEnd);

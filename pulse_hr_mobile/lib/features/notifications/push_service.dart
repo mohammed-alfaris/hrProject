@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:go_router/go_router.dart';
 
 /// FCM glue:
 ///   - asks the OS for notification permission (iOS prompts, Android no-op pre-13),
@@ -31,6 +32,45 @@ class PushService {
   @pragma('vm:entry-point')
   static Future<void> _onBackground(RemoteMessage msg) async {
     debugPrint('FCM background: ${msg.messageId} ${msg.notification?.title}');
+  }
+
+  /// Wire notification-tap → navigation. Call once after the router is built,
+  /// from `app.dart` (or `main.dart`). Handles both:
+  ///   - cold start: app was killed, user tapped a push → `getInitialMessage`.
+  ///   - warm start: app was backgrounded, user tapped a push → `onMessageOpenedApp`.
+  /// Foreground taps are handled by `flutter_local_notifications` directly.
+  static Future<void> wireTapHandlers(GoRouter router) async {
+    try {
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) _routeFromMessage(router, initial);
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => _routeFromMessage(router, m));
+    } catch (e) {
+      debugPrint('PushService.wireTapHandlers failed: $e');
+    }
+  }
+
+  static void _routeFromMessage(GoRouter router, RemoteMessage msg) {
+    final url = msg.data['url'];
+    if (url is String && url.isNotEmpty && url.startsWith('/')) {
+      router.go(url);
+    }
+  }
+
+  /// Best-effort cleanup at logout: deletes the FCM token locally (so the next
+  /// signed-in user on the same device gets a fresh registration) and tells the
+  /// backend to drop the row. Failures are swallowed — logout must always succeed.
+  static Future<void> unregister(Dio dio) async {
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token != null) {
+        try {
+          await dio.delete('/me/device-tokens', queryParameters: {'token': token});
+        } catch (_) {/* ignored */}
+      }
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (e) {
+      debugPrint('PushService.unregister failed: $e');
+    }
   }
 
   /// Call this after a successful login. Idempotent — re-registering an

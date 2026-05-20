@@ -51,6 +51,12 @@
   <data name="PayrollRunExists"><value>يوجد مسير رواتب لهذا الشهر والسنة بالفعل.</value></data>
   <data name="PayrollRunNotFound"><value>لم يتم العثور على مسير الرواتب لهذه الفترة.</value></data>
   <data name="PayrollRunInvalidStatus"><value>لا يمكن اعتماد مسير الرواتب في حالته الحالية.</value></data>
+  <data name="PayrollRunNoEntries"><value>لم يتم العثور على موظفين بهيكل راتب نشط. لم يتم إنشاء مسير الرواتب.</value></data>
+  <data name="CannotDeleteApprovedRun"><value>لا يمكن حذف مسير رواتب معتمد أو مدفوع. أعده إلى حالة المسودة أولاً.</value></data>
+  <data name="PayrollRunMustBeApprovedForPayment"><value>لا يمكن تحديث حالة الدفع إلا على مسير رواتب معتمد.</value></data>
+  <data name="InvalidMonthYear"><value>يجب أن يكون الشهر بين 1 و12 والسنة بين 2020 و2100.</value></data>
+  <data name="FutureMonthNotAllowed"><value>لا يمكن إنشاء مسير رواتب لأكثر من شهر في المستقبل.</value></data>
+  <data name="TaxBracketsNotFound"><value>لم يتم العثور على شرائح ضريبة الدخل لهذه السنة أو أي سنة سابقة. يرجى إعداد الشرائح الضريبية قبل تشغيل مسير الرواتب.</value></data>
 
   <!-- SSC -->
   <data name="SscSettingsNotFound"><value>إعدادات الضمان الاجتماعي غير موجودة.</value></data>

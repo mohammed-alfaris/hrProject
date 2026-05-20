@@ -308,6 +308,23 @@
       "aboveSscBase": "above SSC base",
       "yearTotals": "{{year}} Totals",
       "payslips": "payslips"
+    },
+    "terminate": {
+      "button": "Terminate Employee",
+      "modalTitle": "Terminate Employee",
+      "modalSubtitle": "This action is permanent and cannot be undone.",
+      "terminationDate": "Termination Date",
+      "reason": "Reason",
+      "reasonPlaceholder": "Optional reason for termination",
+      "encashLeave": "Encash Unused Annual Leave",
+      "encashLeaveHint": "Add remaining annual leave balance to final payout",
+      "confirm": "Terminate",
+      "confirming": "Terminating...",
+      "successTitle": "Employee Terminated Successfully",
+      "eosGratuity": "EOS Gratuity",
+      "leaveEncashment": "Leave Encashment",
+      "totalPayout": "Total Payout",
+      "done": "Done"
     }
   },
   "payroll": {

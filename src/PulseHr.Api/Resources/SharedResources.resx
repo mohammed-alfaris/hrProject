@@ -51,6 +51,12 @@
   <data name="PayrollRunExists"><value>A payroll run for this month and year already exists.</value></data>
   <data name="PayrollRunNotFound"><value>Payroll run not found for this period.</value></data>
   <data name="PayrollRunInvalidStatus"><value>Payroll run cannot be approved in its current status.</value></data>
+  <data name="PayrollRunNoEntries"><value>No employees with an active salary structure were found. Payroll run was not created.</value></data>
+  <data name="CannotDeleteApprovedRun"><value>Cannot delete an approved or paid payroll run. Revert it to Draft status first.</value></data>
+  <data name="PayrollRunMustBeApprovedForPayment"><value>Payment status can only be updated on an approved payroll run.</value></data>
+  <data name="InvalidMonthYear"><value>Month must be 1–12 and year must be between 2020 and 2100.</value></data>
+  <data name="FutureMonthNotAllowed"><value>Cannot create a payroll run more than one month in advance.</value></data>
+  <data name="TaxBracketsNotFound"><value>No income tax brackets found for this year or any prior year. Configure tax brackets before running payroll.</value></data>
 
   <!-- SSC -->
   <data name="SscSettingsNotFound"><value>SSC settings not found.</value></data>

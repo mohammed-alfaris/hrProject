@@ -45,6 +45,9 @@ class _PulseHrAppState extends ConsumerState<PulseHrApp> {
     Future.microtask(() async {
       await ref.read(localeProvider.notifier).bootstrap();
       await ref.read(authProvider.notifier).bootstrap();
+      // Wire notification-tap → router after both the router and auth state are
+      // available, so cold-start taps don't fire before the redirect logic runs.
+      await PushService.wireTapHandlers(ref.read(routerProvider));
       FlutterNativeSplash.remove();
     });
   }

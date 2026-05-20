@@ -16,6 +16,9 @@ namespace PulseHr.Api.Controllers;
 [Authorize]
 public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
 {
+    private static readonly HashSet<string> AllowedPlatforms =
+        new(StringComparer.OrdinalIgnoreCase) { "ios", "android", "web" };
+
     public record RegisterRequest(string Token, string Platform, string? DeviceModel);
 
     private Guid? UserId()
@@ -29,17 +32,42 @@ public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
     {
         var userId = UserId();
         if (userId == null) return Forbid();
-        if (string.IsNullOrEmpty(req.Token) || string.IsNullOrEmpty(req.Platform))
+        if (string.IsNullOrWhiteSpace(req.Token) || string.IsNullOrWhiteSpace(req.Platform))
             return BadRequest(new { error = "MissingTokenOrPlatform" });
+        if (!AllowedPlatforms.Contains(req.Platform))
+            return BadRequest(new { error = "InvalidPlatform" });
+        // FCM tokens are typically ~163 chars; APNs device tokens up to ~200. Reject obvious junk.
+        if (req.Token.Length > 1024)
+            return BadRequest(new { error = "TokenTooLong" });
+
+        var platform = req.Platform.ToLowerInvariant();
 
         // 1. Upsert into the multi-device table.
+        // SECURITY: if a row with this token already exists under a *different* user,
+        // delete it before re-creating under the caller. This handles the legitimate
+        // case where a device is re-provisioned to a new user (FCM token rolls over
+        // very rarely) while preventing silent ownership transfer.
         var existing = await db.DevicePushTokens.FirstOrDefaultAsync(t => t.Token == req.Token);
         if (existing != null)
         {
-            existing.UserId = userId.Value;
-            existing.Platform = req.Platform;
-            existing.DeviceModel = req.DeviceModel;
-            existing.LastSeenAt = DateTimeOffset.UtcNow;
+            if (existing.UserId != userId.Value)
+            {
+                db.DevicePushTokens.Remove(existing);
+                db.DevicePushTokens.Add(new DevicePushToken
+                {
+                    UserId = userId.Value,
+                    Token = req.Token,
+                    Platform = platform,
+                    DeviceModel = req.DeviceModel,
+                    LastSeenAt = DateTimeOffset.UtcNow,
+                });
+            }
+            else
+            {
+                existing.Platform = platform;
+                existing.DeviceModel = req.DeviceModel;
+                existing.LastSeenAt = DateTimeOffset.UtcNow;
+            }
         }
         else
         {
@@ -47,7 +75,7 @@ public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
             {
                 UserId = userId.Value,
                 Token = req.Token,
-                Platform = req.Platform,
+                Platform = platform,
                 DeviceModel = req.DeviceModel,
                 LastSeenAt = DateTimeOffset.UtcNow,
             });
@@ -59,7 +87,7 @@ public class DeviceTokensController(PulseHrDbContext db) : ControllerBase
         if (user != null)
         {
             user.FcmToken = req.Token;
-            user.FcmPlatform = req.Platform;
+            user.FcmPlatform = platform;
             user.FcmTokenUpdatedAt = DateTimeOffset.UtcNow;
         }
 
