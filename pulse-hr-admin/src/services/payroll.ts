@@ -16,7 +16,9 @@ export interface PayrollEntry {
 
 export const payrollService = {
   listRuns: (year?: number) =>
-    api.get<PayrollRun[]>('/payroll/runs', { params: { year } }).then(r => r.data),
+    api.get<{ total: number; page: number; pageSize: number; runs: PayrollRun[] }>(
+      '/payroll/runs', { params: { year, pageSize: 200 } }
+    ).then(r => r.data.runs ?? []),
 
   getRun: (id: string) =>
     api.get<PayrollRun>(`/payroll/runs/${id}`).then(r => r.data),
