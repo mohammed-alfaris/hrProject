@@ -31,7 +31,9 @@ class PushService {
 
   @pragma('vm:entry-point')
   static Future<void> _onBackground(RemoteMessage msg) async {
-    debugPrint('FCM background: ${msg.messageId} ${msg.notification?.title}');
+    if (kDebugMode) {
+      debugPrint('FCM background: ${msg.messageId} ${msg.notification?.title}');
+    }
   }
 
   /// Wire notification-tap → navigation. Call once after the router is built,
@@ -45,15 +47,37 @@ class PushService {
       if (initial != null) _routeFromMessage(router, initial);
       FirebaseMessaging.onMessageOpenedApp.listen((m) => _routeFromMessage(router, m));
     } catch (e) {
-      debugPrint('PushService.wireTapHandlers failed: $e');
+      if (kDebugMode) debugPrint('PushService.wireTapHandlers failed: $e');
     }
+  }
+
+  /// Exact routes (or path-prefix patterns) we accept from a push payload.
+  /// Anything else is rejected — preventing a malicious server-side actor
+  /// from deep-linking the app into an internal debug screen or, worse, an
+  /// unintended `Uri.parse` target. Keep in sync with `lib/core/router.dart`.
+  static final List<RegExp> _allowedPushRoutes = [
+    RegExp(r'^/home$'),
+    RegExp(r'^/attendance$'),
+    RegExp(r'^/leaves$'),
+    RegExp(r'^/payslip$'),
+    RegExp(r'^/payslip/\d{4}/\d{1,2}$'),
+    RegExp(r'^/profile$'),
+  ];
+
+  static bool _isSafePushRoute(String url) {
+    return _allowedPushRoutes.any((rx) => rx.hasMatch(url));
   }
 
   static void _routeFromMessage(GoRouter router, RemoteMessage msg) {
     final url = msg.data['url'];
-    if (url is String && url.isNotEmpty && url.startsWith('/')) {
-      router.go(url);
+    if (url is! String || url.isEmpty) return;
+    if (!_isSafePushRoute(url)) {
+      if (kDebugMode) {
+        debugPrint('PushService: rejected non-allow-listed deep link: $url');
+      }
+      return;
     }
+    router.go(url);
   }
 
   /// Best-effort cleanup at logout: deletes the FCM token locally (so the next
@@ -69,7 +93,7 @@ class PushService {
       }
       await FirebaseMessaging.instance.deleteToken();
     } catch (e) {
-      debugPrint('PushService.unregister failed: $e');
+      if (kDebugMode) debugPrint('PushService.unregister failed: $e');
     }
   }
 
@@ -82,7 +106,9 @@ class PushService {
         alert: true, badge: true, sound: true,
       );
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        debugPrint('FCM permission denied — skipping token registration');
+        if (kDebugMode) {
+          debugPrint('FCM permission denied — skipping token registration');
+        }
         return;
       }
 
@@ -90,18 +116,24 @@ class PushService {
       if (Platform.isIOS) {
         String? apnsToken = await FirebaseMessaging.instance.getAPNSToken();
         if (apnsToken == null) {
-          debugPrint('APNS token not available immediately, waiting...');
+          if (kDebugMode) {
+            debugPrint('APNS token not available immediately, waiting...');
+          }
           // Retry with exponential backoff: 500ms, 1s, 2s
           for (final delay in [500, 1000, 2000]) {
             await Future.delayed(Duration(milliseconds: delay));
             apnsToken = await FirebaseMessaging.instance.getAPNSToken();
             if (apnsToken != null) {
-              debugPrint('APNS token retrieved after ${delay}ms');
+              if (kDebugMode) {
+                debugPrint('APNS token retrieved after ${delay}ms');
+              }
               break;
             }
           }
           if (apnsToken == null) {
-            debugPrint('APNS token still not available — deferring to background refresh');
+            if (kDebugMode) {
+              debugPrint('APNS token still not available — deferring to background refresh');
+            }
             // Set up listener for when token becomes available
             _setupAPNSListener(dio);
             return;
@@ -112,7 +144,7 @@ class PushService {
       // 3. Fetch + send the token.
       final token = await FirebaseMessaging.instance.getToken();
       if (token == null) {
-        debugPrint('FCM getToken returned null');
+        if (kDebugMode) debugPrint('FCM getToken returned null');
         return;
       }
       await _postToken(dio, token);
@@ -126,7 +158,7 @@ class PushService {
       await _ensureLocalReady();
       FirebaseMessaging.onMessage.listen(_showForeground);
     } catch (e, st) {
-      debugPrint('PushService.registerToken failed: $e\n$st');
+      if (kDebugMode) debugPrint('PushService.registerToken failed: $e\n$st');
     }
   }
 
@@ -138,7 +170,7 @@ class PushService {
         'platform': platform,
       });
     } catch (e) {
-      debugPrint('POST /me/device-tokens failed: $e');
+      if (kDebugMode) debugPrint('POST /me/device-tokens failed: $e');
     }
   }
 
@@ -149,15 +181,19 @@ class PushService {
     
     Future<void> checkAndRegister() async {
       if (attempts >= maxAttempts) {
-        debugPrint('APNS token check abandoned after $maxAttempts attempts');
+        if (kDebugMode) {
+          debugPrint('APNS token check abandoned after $maxAttempts attempts');
+        }
         return;
       }
       attempts++;
-      
+
       try {
         final apnsToken = await FirebaseMessaging.instance.getAPNSToken();
         if (apnsToken != null) {
-          debugPrint('APNS token available on attempt $attempts, registering FCM token');
+          if (kDebugMode) {
+            debugPrint('APNS token available on attempt $attempts, registering FCM token');
+          }
           final fcmToken = await FirebaseMessaging.instance.getToken();
           if (fcmToken != null) {
             await _postToken(dio, fcmToken);
@@ -170,7 +206,7 @@ class PushService {
           Future.delayed(Duration(seconds: 5 * attempts), checkAndRegister);
         }
       } catch (e) {
-        debugPrint('APNS token check failed: $e');
+        if (kDebugMode) debugPrint('APNS token check failed: $e');
         Future.delayed(Duration(seconds: 5 * attempts), checkAndRegister);
       }
     }

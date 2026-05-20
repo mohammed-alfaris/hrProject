@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG-ONLY overlay. Permits cleartext to the local-dev hosts that engineers
+  use when running the .NET API on a laptop. This file is only compiled into
+  the debug build variant — release builds use
+  android/app/src/main/res/xml/network_security_config.xml which forbids
+  cleartext entirely.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Android emulator → host machine. -->
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <!-- adb-reverse / loopback on the device. -->
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>
