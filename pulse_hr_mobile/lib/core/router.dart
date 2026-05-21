@@ -10,6 +10,7 @@ import '../features/leaves/leaves_screen.dart';
 import '../features/payslip/payslip_list_screen.dart';
 import '../features/payslip/payslip_detail_screen.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/notifications/notifications_screen.dart';
 import '../shared/widgets/bottom_nav_bar.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -41,6 +42,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
+          GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
         ],
       ),
     ],

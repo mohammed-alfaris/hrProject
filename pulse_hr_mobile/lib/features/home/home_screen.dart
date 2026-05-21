@@ -20,11 +20,16 @@ final homeMeProvider = FutureProvider<Map<String, dynamic>>((ref) {
   return ref.watch(employeeRepoProvider).me();
 });
 
-/// Notification inbox for the home page. Returns every notification — read +
-/// unread — so the panel can show recent context, with unread ones highlighted.
-final homeNotificationsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+/// Unread notification count for the bell badge in the home header. Refreshes
+/// with the rest of the home providers on pull-to-refresh and after the user
+/// returns from the notifications page.
+final homeUnreadCountProvider = FutureProvider<int>((ref) async {
   ref.watch(sessionProvider);
-  return ref.watch(notificationsRepoProvider).list();
+  try {
+    return await ref.watch(notificationsRepoProvider).unreadCount();
+  } catch (_) {
+    return 0; // Header bell should never crash the home page.
+  }
 });
 final homeBalanceProvider = FutureProvider.family<List<Map<String, dynamic>>, int>((ref, year) {
   ref.watch(sessionProvider);
@@ -126,7 +131,7 @@ class HomeScreen extends ConsumerWidget {
         ref.invalidate(homeBalanceProvider(DateTime.now().year));
         ref.invalidate(homeMyLeavesProvider);
         ref.invalidate(homePendingApprovalsProvider);
-        ref.invalidate(homeNotificationsProvider);
+        ref.invalidate(homeUnreadCountProvider);
         // Wait for the triggered fetches to settle before dismissing the spinner.
         // Errors are intentionally swallowed — the page's .when() blocks render
         // the error state when the AsyncValue resolves to error.
@@ -137,7 +142,7 @@ class HomeScreen extends ConsumerWidget {
             ref.read(homeBalanceProvider(DateTime.now().year).future),
             ref.read(homeMyLeavesProvider.future),
             ref.read(homePendingApprovalsProvider.future),
-            ref.read(homeNotificationsProvider.future),
+            ref.read(homeUnreadCountProvider.future),
           ]);
         } catch (_) { /* shown by .when error branch */ }
       },
@@ -169,6 +174,8 @@ class HomeScreen extends ConsumerWidget {
                   error: (_, __) => Text(l.greeting('—'), style: Theme.of(context).textTheme.headlineMedium),
                 ),
               ),
+              _NotificationsBell(ref: ref),
+              const SizedBox(width: 8),
               CircleAvatar(
                 backgroundColor: T.pulseBlue,
                 radius: 22,
@@ -181,10 +188,6 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 20),
-
-          // Notifications inbox — at the top so HR/leave/payroll alerts are
-          // visible as soon as the user opens the app. Hidden when empty.
-          _NotificationsSection(l: l),
 
           // Check-in card — state machine driven by /attendance/me/today-context.
           ctx.when(
@@ -866,167 +869,60 @@ class _LeaveRow extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// Notifications section — top-of-home inbox card. Pulls from the server-side
-// notification history (DB-backed; the push transport is best-effort and a
-// missed push must not lose the alert). Shows the most recent 5 by default;
-// taps mark read and optionally deep-link via the message `url` field.
+// Header bell — shows the unread-count badge and routes to /notifications
+// on tap. The full inbox lives on its own page so the home stays focused
+// on "what do I need to do today".
 // ─────────────────────────────────────────────────────────────────────────
-class _NotificationsSection extends ConsumerWidget {
-  final L l;
-  const _NotificationsSection({required this.l});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifs = ref.watch(homeNotificationsProvider);
-    return notifs.when(
-      data: (rows) {
-        if (rows.isEmpty) return const SizedBox.shrink();
-        final unread = rows.where((n) => n['isRead'] == false).length;
-        final preview = rows.take(5).toList();
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: T.ink100),
-            ),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 8),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.notifications_outlined, size: 20, color: T.pulseBlue),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l.notifications,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: T.ink900),
-                        ),
-                      ),
-                      if (unread > 0) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: T.pulseBlue,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            l.unreadCount(unread),
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: () async {
-                            try {
-                              await ref.read(notificationsRepoProvider).markAllRead();
-                              ref.invalidate(homeNotificationsProvider);
-                            } catch (_) {/* swallow — pull-to-refresh is the recovery */}
-                          },
-                          child: Text(l.markAllRead, style: const TextStyle(fontSize: 12)),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const Divider(height: 1, color: T.ink100),
-                ...preview.map((n) => _NotificationRow(notif: n, l: l, ref: ref)),
-              ],
-            ),
-          ),
-        );
-      },
-      loading: () => const SizedBox.shrink(),
-      error: (_, __) => const SizedBox.shrink(),
-    );
-  }
-}
-
-class _NotificationRow extends StatelessWidget {
-  final Map<String, dynamic> notif;
-  final L l;
+class _NotificationsBell extends ConsumerWidget {
   final WidgetRef ref;
-  const _NotificationRow({required this.notif, required this.l, required this.ref});
+  const _NotificationsBell({required this.ref});
 
   @override
-  Widget build(BuildContext context) {
-    final isRead = notif['isRead'] == true;
-    final title = (l.isAr ? notif['titleAr'] : notif['titleEn']) as String? ?? '';
-    final body = (l.isAr ? notif['bodyAr'] : notif['bodyEn']) as String? ?? '';
-    final createdAt = notif['createdAt'] as String?;
-    final url = notif['url'] as String?;
+  Widget build(BuildContext context, WidgetRef _) {
+    final unread = ref.watch(homeUnreadCountProvider);
+    final count = unread.maybeWhen(data: (c) => c, orElse: () => 0);
     return InkWell(
+      borderRadius: BorderRadius.circular(22),
       onTap: () async {
-        if (!isRead) {
-          try {
-            await ref.read(notificationsRepoProvider).markRead(notif['id'] as String);
-            ref.invalidate(homeNotificationsProvider);
-          } catch (_) {/* ignore */}
-        }
-        if (url != null && url.isNotEmpty && url.startsWith('/') && context.mounted) {
-          context.go(url);
-        }
+        await context.push('/notifications');
+        // Refresh the badge when the user comes back — the page marks
+        // everything read on entry, so the badge should be 0 now.
+        ref.invalidate(homeUnreadCountProvider);
       },
-      child: Container(
-        color: isRead ? null : T.pulseBlue.withValues(alpha: 0.04),
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            Container(
-              width: 8, height: 8, margin: const EdgeInsetsDirectional.only(top: 6, end: 10),
-              decoration: BoxDecoration(
-                color: isRead ? Colors.transparent : T.pulseBlue,
-                shape: BoxShape.circle,
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (title.isNotEmpty)
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: isRead ? FontWeight.w500 : FontWeight.w700,
-                        color: T.ink900,
-                        fontSize: 14,
+            const Icon(Icons.notifications_outlined, size: 26, color: T.ink900),
+            if (count > 0)
+              PositionedDirectional(
+                top: -4,
+                end: -4,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  decoration: BoxDecoration(
+                    color: T.pulseOrange,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Center(
+                    child: Text(
+                      count > 99 ? '99+' : '$count',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        height: 1.0,
                       ),
                     ),
-                  if (body.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(body, style: const TextStyle(color: T.ink700, fontSize: 13)),
-                  ],
-                  if (createdAt != null) ...[
-                    const SizedBox(height: 4),
-                    Text(_relative(createdAt, l), style: const TextStyle(color: T.ink500, fontSize: 11)),
-                  ],
-                ],
+                  ),
+                ),
               ),
-            ),
           ],
         ),
       ),
     );
-  }
-
-  static String _relative(String iso, L l) {
-    try {
-      final t = DateTime.parse(iso).toLocal();
-      final diff = DateTime.now().difference(t);
-      if (diff.inMinutes < 1) return l.justNow;
-      if (diff.inMinutes < 60) return l.minutesAgo(diff.inMinutes);
-      if (diff.inHours < 24) return l.hoursAgo(diff.inHours);
-      return l.daysAgo(diff.inDays);
-    } catch (_) {
-      return '';
-    }
   }
 }
