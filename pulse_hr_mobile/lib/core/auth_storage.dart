@@ -29,11 +29,28 @@ class AuthStorage {
     ),
   );
 
+  // In-memory cache. iOS Keychain has eventual consistency on reads — for
+  // ~200ms after a write, the next read can still return null even though the
+  // value is committed. Without this cache, the Dio interceptor fires a
+  // request immediately after login without the Authorization header,
+  // the API returns 401, the refresh path also reads null, and the user gets
+  // bounced back to the login screen seconds after logging in.
+  String? _cachedAccess;
+  String? _cachedRefresh;
+  Map<String, dynamic>? _cachedUser;
+  bool _hydrated = false;
+
   Future<void> save({
     required String accessToken,
     required String refreshToken,
     required Map<String, dynamic> user,
   }) async {
+    // Hydrate the cache first so any in-flight request after login can read
+    // the tokens synchronously. Then persist.
+    _cachedAccess = accessToken;
+    _cachedRefresh = refreshToken;
+    _cachedUser = user;
+    _hydrated = true;
     await _secure.write(key: _kAccess, value: accessToken);
     await _secure.write(key: _kRefresh, value: refreshToken);
     final p = await SharedPreferences.getInstance();
@@ -41,6 +58,12 @@ class AuthStorage {
   }
 
   Future<({String? access, String? refresh, Map<String, dynamic>? user})> load() async {
+    // Serve from in-memory cache once it's been hydrated — secure-storage reads
+    // are the slow / racy path. We only hit Keychain on cold start.
+    if (_hydrated) {
+      return (access: _cachedAccess, refresh: _cachedRefresh, user: _cachedUser);
+    }
+
     var access = await _secure.read(key: _kAccess);
     var refresh = await _secure.read(key: _kRefresh);
 
@@ -69,13 +92,22 @@ class AuthStorage {
     final user = userJson == null
         ? null
         : (jsonDecode(userJson) as Map<String, dynamic>);
+
+    _cachedAccess = access;
+    _cachedRefresh = refresh;
+    _cachedUser = user;
+    _hydrated = true;
+
     return (access: access, refresh: refresh, user: user);
   }
 
   Future<void> clear() async {
-    // Wipe tokens from secure store first — losing them is the security-critical
-    // part. Then drop the non-sensitive profile blob and any legacy plaintext
-    // keys that might still be hanging around from a prior install.
+    // Drop in-memory cache before persistent stores — anything still reading
+    // mid-logout must see the cleared state.
+    _cachedAccess = null;
+    _cachedRefresh = null;
+    _cachedUser = null;
+    _hydrated = true; // serve nulls from cache rather than re-hitting storage
     try {
       await _secure.delete(key: _kAccess);
       await _secure.delete(key: _kRefresh);
@@ -89,6 +121,8 @@ class AuthStorage {
   }
 
   Future<void> saveAccess(String access) async {
+    _cachedAccess = access;
+    _hydrated = true;
     await _secure.write(key: _kAccess, value: access);
   }
 
