@@ -21,7 +21,7 @@ services:
       Jwt__Issuer: PulseHr
       Jwt__Audience: PulseHrClients
       Jwt__AccessTokenExpiryMinutes: "60"
-      Jwt__RefreshTokenExpiryDays: "30"
+      Jwt__RefreshTokenExpiryDays: "365"
       Auth__MaxFailedAttempts: "5"
       Auth__LockoutMinutes: "15"
       Auth__PasswordMinLength: "8"
