@@ -129,7 +129,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.4))
                     : Text(l.loginCta),
               ),
-              const Spacer(flex: 2),
+              const SizedBox(height: 80),
               const Center(child: Text('© PulseHR', style: TextStyle(color: T.ink400, fontSize: 12))),
             ],
           ),
