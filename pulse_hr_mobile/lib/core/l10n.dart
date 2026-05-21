@@ -19,6 +19,16 @@ class L {
   String get loginCta => isAr ? 'دخول' : 'Sign in';
   String get loginError => isAr ? 'اسم المستخدم أو كلمة المرور غير صحيحة' : 'Invalid username or password';
 
+  // Notifications inbox
+  String get notifications => isAr ? 'الإشعارات' : 'Notifications';
+  String get noNotifications => isAr ? 'لا توجد إشعارات' : 'No notifications yet';
+  String get markAllRead => isAr ? 'تعليم الكل كمقروء' : 'Mark all read';
+  String unreadCount(int n) => isAr ? '$n غير مقروء' : '$n unread';
+  String get justNow => isAr ? 'الآن' : 'just now';
+  String minutesAgo(int n) => isAr ? 'منذ $n د' : '${n}m ago';
+  String hoursAgo(int n) => isAr ? 'منذ $n س' : '${n}h ago';
+  String daysAgo(int n) => isAr ? 'منذ $n ي' : '${n}d ago';
+
   // Nav
   String get navHome => isAr ? 'الرئيسية' : 'Home';
   String get navAttendance => isAr ? 'الحضور' : 'Attendance';

@@ -41,9 +41,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final l = L(ref.watch(localeProvider));
     return Scaffold(
       backgroundColor: T.canvas,
+      // Lets the column scroll above the soft keyboard instead of overflowing.
+      resizeToAvoidBottomInset: true,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: SingleChildScrollView(
+          // Make sure the layout still feels centered when the keyboard is hidden,
+          // and scrollable when it's up.
+          padding: EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 24,
+          ).copyWith(bottom: MediaQuery.of(context).viewInsets.bottom + 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -60,7 +67,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                 ],
               ),
-              const Spacer(flex: 1),
+              const SizedBox(height: 48),
 
               // Hero
               Text(l.appName, style: Theme.of(context).textTheme.headlineLarge?.copyWith(fontSize: 32, color: T.pulseBlue)),
