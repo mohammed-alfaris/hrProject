@@ -23,6 +23,7 @@ import { DepartmentsPage } from './features/departments/pages/DepartmentsPage'
 import { UsersPage } from './features/users/pages/UsersPage'
 import { KioskPage } from './features/kiosk/pages/KioskPage'
 import { SendNotificationPage } from './features/notifications/pages/SendNotificationPage'
+import { PrivacyPolicyPage } from './features/legal/pages/PrivacyPolicyPage'
 
 // Roles allowed into the admin web at all. Employees + Managers don't have admin access here —
 // they use the mobile app. They land on /no-admin-access after logging in.
@@ -69,6 +70,8 @@ export default function App() {
             it shows (branch list + a 60s single-use QR token) is non-sensitive;
             the scan endpoint that mobile hits still enforces auth + geofence. */}
         <Route path="/kiosk" element={<KioskPage />} />
+        {/* Public — required URL for App Store + Play Store listings. */}
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route
           path="/"
           element={
