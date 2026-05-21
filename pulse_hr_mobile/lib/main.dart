@@ -7,6 +7,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,13 @@ import 'firebase_options.dart';
 void main() async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   FlutterNativeSplash.preserve(widgetsBinding: binding);
+
+  // Employee self-service is a portrait-only app — no landscape layouts in
+  // the codebase, and rotating a phone mid-check-in is a footgun. Locks both
+  // ways to portraitUp; iOS still allows portraitDown on iPad but we ship
+  // phone-only.
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+
   await initializeDateFormatting('ar');
   await initializeDateFormatting('en');
 
