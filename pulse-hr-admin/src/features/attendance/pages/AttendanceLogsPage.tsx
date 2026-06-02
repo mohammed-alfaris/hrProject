@@ -177,7 +177,7 @@ export function AttendanceLogsPage() {
   } | null>(null)
   const [adjAmount, setAdjAmount] = useState('')
   const [adjNotes, setAdjNotes] = useState('')
-  const [deductMode, setDeductMode] = useState<'salary' | 'leave'>('salary')
+  const [deductMode, setDeductMode] = useState<'salary' | 'leave'>('leave')
   const [flash, setFlash] = useState<string | null>(null)
 
   const { from, to } = periodBounds(date, granularity)
@@ -516,7 +516,7 @@ export function AttendanceLogsPage() {
     })
     setAdjAmount('')
     setAdjNotes('')
-    setDeductMode('salary')
+    setDeductMode('leave')
   }
 
   const openMonthlyDeductModal = (row: EmpRow) => {
@@ -932,7 +932,7 @@ export function AttendanceLogsPage() {
 
             {adjModal.kind === 'deduction' && (
               <div className="inline-flex rounded-lg border border-outline-variant/40 overflow-hidden w-full">
-                {(['salary', 'leave'] as const).map((m) => (
+                {(['leave', 'salary'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
