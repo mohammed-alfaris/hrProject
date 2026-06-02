@@ -224,6 +224,24 @@ class PushService {
     _localReady = true;
   }
 
+  /// Clear the app icon badge + dismiss all delivered notifications from the
+  /// system tray. Called on cold launch + every time the app returns to the
+  /// foreground so iOS doesn't keep a stale "5" next to the icon after the
+  /// user has already read those notifications in-app.
+  ///
+  /// iOS: cancelAll() resets the badge to 0 as a side-effect of removing
+  /// delivered notifications from Notification Center.
+  /// Android: cancelAll() clears the system tray. Most launchers track badges
+  /// per-notification, so this also clears the dot/count on the home screen.
+  static Future<void> clearBadge() async {
+    try {
+      await _ensureLocalReady();
+      await _local.cancelAll();
+    } catch (e) {
+      debugPrint('clearBadge failed: $e');
+    }
+  }
+
   static void _showForeground(RemoteMessage msg) {
     final n = msg.notification;
     if (n == null) return;

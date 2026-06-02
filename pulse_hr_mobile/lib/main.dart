@@ -55,18 +55,37 @@ class PulseHrApp extends ConsumerStatefulWidget {
   ConsumerState<PulseHrApp> createState() => _PulseHrAppState();
 }
 
-class _PulseHrAppState extends ConsumerState<PulseHrApp> {
+class _PulseHrAppState extends ConsumerState<PulseHrApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
       await ref.read(localeProvider.notifier).bootstrap();
       await ref.read(authProvider.notifier).bootstrap();
       // Wire notification-tap → router after both the router and auth state are
       // available, so cold-start taps don't fire before the redirect logic runs.
       await PushService.wireTapHandlers(ref.read(routerProvider));
+      // Clear iOS badge + any stale notifications on cold launch.
+      PushService.clearBadge();
       FlutterNativeSplash.remove();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Every time the user brings the app back to foreground, treat that as
+    // "I've seen what was in the badge" and zero it out. The notifications
+    // themselves stay readable in the in-app inbox.
+    if (state == AppLifecycleState.resumed) {
+      PushService.clearBadge();
+    }
   }
 
   @override
