@@ -13,7 +13,8 @@ import { employeeService } from '../../../services/employees'
 const PAGE_SIZE = 10
 
 export function EmployeeDirectoryPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const isAr = i18n.language === 'ar'
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [dept, setDept] = useState('')
@@ -89,13 +90,13 @@ export function EmployeeDirectoryPage() {
                     {t('employees.columns.employeeInfo')}
                   </th>
                   <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
+                    {t('employees.columns.hireDate')}
+                  </th>
+                  <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                     {t('employees.columns.nationalId')}
                   </th>
                   <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden md:table-cell">
                     {t('employees.columns.departmentBranch')}
-                  </th>
-                  <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider hidden lg:table-cell">
-                    {t('employees.columns.hireDate')}
                   </th>
                   <th className="text-center px-4 py-3 text-label-sm text-on-surface-variant font-semibold uppercase tracking-wider">
                     {t('employees.columns.status')}
@@ -119,14 +120,17 @@ export function EmployeeDirectoryPage() {
                     >
                       <td className="ps-6 py-4">
                         <div className="flex items-center gap-3">
-                          <Avatar name={`${emp.firstNameEn} ${emp.lastNameEn}`} photoUrl={emp.photoUrl} size="md" />
+                          <Avatar name={isAr ? `${emp.firstNameAr} ${emp.lastNameAr}` : `${emp.firstNameEn} ${emp.lastNameEn}`} photoUrl={emp.photoUrl} size="md" />
                           <div>
                             <p className="font-medium text-on-surface">
-                              {emp.firstNameEn} {emp.lastNameEn}
+                              {isAr ? `${emp.firstNameAr} ${emp.lastNameAr}` : `${emp.firstNameEn} ${emp.lastNameEn}`}
                             </p>
                             <p className="text-xs text-on-surface-variant">{emp.jobTitle?.name}</p>
                           </div>
                         </div>
+                      </td>
+                      <td className="px-4 py-4 text-center numeric text-on-surface-variant" dir="ltr">
+                        {emp.hireDate ?? '—'}
                       </td>
                       <td className="px-4 py-4 text-center">
                         <span className="numeric text-on-surface">{emp.nationalId}</span>
@@ -143,9 +147,6 @@ export function EmployeeDirectoryPage() {
                             </span>
                           )}
                         </div>
-                      </td>
-                      <td className="px-4 py-4 hidden lg:table-cell text-center numeric text-on-surface-variant" dir="ltr">
-                        {emp.hireDate ?? '—'}
                       </td>
                       <td className="px-4 py-4 text-center">
                         <EmployeeStatusBadge status={emp.status} />
