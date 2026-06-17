@@ -661,41 +661,59 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
         }));
     }
 
-    public record ProvisionedUser(string EmployeeName, string Username, string Email, string Password);
+    public record ProvisionedUser(string EmployeeName, string Username, string Email, string Password, string Action);
 
     /// <summary>
-    /// One-time bulk provisioning: create an "Employee" AppUser login for every
-    /// Active employee that doesn't already have one. Each gets:
-    ///   - a name-based email/username (name@pulsejo.com, de-duplicated)
-    ///   - a random 6-digit numeric password (bcrypt-hashed before storage)
-    ///   - Role = "Employee" (موظف)
-    /// Employees who already have a user are skipped.
+    /// Bulk credential reset. For every Active employee:
+    ///   - if they have no AppUser yet → create one ("Employee" role,
+    ///     name-based email/username name@pulsejo.com, de-duplicated)
+    ///   - if they already have a user → reset its password
+    /// Existing users NOT tied to an active employee (e.g. admins) are reset too.
+    /// Any user whose username is in the `except` list is left untouched —
+    /// defaults to "test" so the QA/demo login keeps its known password.
     ///
-    /// Returns the plaintext passwords ONCE in the response so the admin can
-    /// distribute them — they are never persisted in clear text. Idempotent:
-    /// re-running only provisions employees still missing a user.
+    /// New passwords are 8-char alphanumeric with a guaranteed uppercase,
+    /// lowercase and digit (ambiguous chars like 0/O/1/l excluded for legibility),
+    /// bcrypt-hashed before storage. The plaintext is returned ONCE in the
+    /// response (with the username) so the admin can distribute it — nothing
+    /// clear-text is persisted.
     /// </summary>
-    [HttpPost("provision-users")]
+    /// <param name="except">Comma-separated usernames to skip. Default "test".</param>
+    [HttpPost("reset-passwords")]
     [Authorize(Roles = "SuperAdmin")]
-    public async Task<IActionResult> ProvisionUsers()
+    public async Task<IActionResult> ResetPasswords([FromQuery] string except = "test")
     {
-        var employees = await db.Employees
-            .Where(e => e.Status == EmployeeStatus.Active
-                     && !db.AppUsers.Any(u => u.EmployeeId == e.Id))
+        var skip = (except ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => s.ToLowerInvariant())
+            .ToHashSet();
+
+        var result = new List<ProvisionedUser>();
+
+        // 1. Reset every existing user except the skipped ones.
+        var users = await db.AppUsers.Include(u => u.Employee).ToListAsync();
+        var takenUsernames = users.Select(u => u.Username.ToLowerInvariant()).ToHashSet();
+        var takenEmails = users.Select(u => u.Email.ToLowerInvariant()).ToHashSet();
+
+        foreach (var u in users)
+        {
+            if (skip.Contains(u.Username.ToLowerInvariant())) continue;
+            var pwd = GenerateStrongPassword();
+            u.PasswordHash = BCrypt.Net.BCrypt.HashPassword(pwd);
+            var name = u.Employee != null
+                ? LanguageExtensions.Localized($"{u.Employee.FirstNameAr} {u.Employee.LastNameAr}".Trim(), $"{u.Employee.FirstNameEn} {u.Employee.LastNameEn}".Trim())
+                : u.Username;
+            result.Add(new ProvisionedUser(name, u.Username, u.Email, pwd, "reset"));
+        }
+
+        // 2. Provision a user for any active employee still missing one.
+        var employeesWithoutUser = await db.Employees
+            .Where(e => e.Status == EmployeeStatus.Active && !db.AppUsers.Any(u => u.EmployeeId == e.Id))
             .OrderBy(e => e.FirstNameEn)
             .ToListAsync();
 
-        // Lower-cased sets of existing usernames + emails to dodge the unique indexes.
-        var takenUsernames = (await db.AppUsers.Select(u => u.Username).ToListAsync())
-            .Select(x => x.ToLowerInvariant()).ToHashSet();
-        var takenEmails = (await db.AppUsers.Select(u => u.Email).ToListAsync())
-            .Select(x => x.ToLowerInvariant()).ToHashSet();
-
-        var created = new List<ProvisionedUser>();
-        foreach (var e in employees)
+        foreach (var e in employeesWithoutUser)
         {
-            // Local part = firstName.lastName (Latin), stripped to alphanumerics.
-            // Falls back to the employee code if the English name is empty.
             var first = new string((e.FirstNameEn ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
             var last = new string((e.LastNameEn ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
             var baseLocal = (first.Length > 0 || last.Length > 0)
@@ -712,27 +730,48 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             takenUsernames.Add(local);
             takenEmails.Add(local + "@pulsejo.com");
 
-            var password = Random.Shared.Next(100000, 1000000).ToString();  // 6-digit numeric
+            var pwd = GenerateStrongPassword();
             var email = local + "@pulsejo.com";
-
             db.AppUsers.Add(new AppUser
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = e.Id,
                 Username = local,
                 Email = email,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(pwd),
                 Role = "Employee",
                 IsActive = true,
             });
-
-            created.Add(new ProvisionedUser(
+            result.Add(new ProvisionedUser(
                 LanguageExtensions.Localized($"{e.FirstNameAr} {e.LastNameAr}".Trim(), $"{e.FirstNameEn} {e.LastNameEn}".Trim()),
-                local, email, password));
+                local, email, pwd, "created"));
         }
 
         await db.SaveChangesAsync();
-        return Ok(new { count = created.Count, users = created });
+        return Ok(new { count = result.Count, skipped = skip.ToArray(), users = result });
+    }
+
+    /// <summary>8-char password: letters + digits, guaranteed ≥1 uppercase,
+    /// ≥1 lowercase, ≥1 digit. Ambiguous glyphs (0/O, 1/l/I) omitted.</summary>
+    private static string GenerateStrongPassword(int length = 8)
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnpqrstuvwxyz";
+        const string digits = "23456789";
+        const string all = upper + lower + digits;
+
+        var chars = new char[length];
+        chars[0] = upper[Random.Shared.Next(upper.Length)];
+        chars[1] = lower[Random.Shared.Next(lower.Length)];
+        chars[2] = digits[Random.Shared.Next(digits.Length)];
+        for (var i = 3; i < length; i++) chars[i] = all[Random.Shared.Next(all.Length)];
+        // Fisher–Yates shuffle so the guaranteed chars aren't always in front.
+        for (var i = length - 1; i > 0; i--)
+        {
+            var j = Random.Shared.Next(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+        return new string(chars);
     }
 }
 
