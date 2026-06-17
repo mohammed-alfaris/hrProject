@@ -660,6 +660,80 @@ public class EmployeesController(PulseHrDbContext db, IStringLocalizer<SharedRes
             b.Latitude, b.Longitude, b.RadiusMeters
         }));
     }
+
+    public record ProvisionedUser(string EmployeeName, string Username, string Email, string Password);
+
+    /// <summary>
+    /// One-time bulk provisioning: create an "Employee" AppUser login for every
+    /// Active employee that doesn't already have one. Each gets:
+    ///   - a name-based email/username (name@pulsejo.com, de-duplicated)
+    ///   - a random 6-digit numeric password (bcrypt-hashed before storage)
+    ///   - Role = "Employee" (موظف)
+    /// Employees who already have a user are skipped.
+    ///
+    /// Returns the plaintext passwords ONCE in the response so the admin can
+    /// distribute them — they are never persisted in clear text. Idempotent:
+    /// re-running only provisions employees still missing a user.
+    /// </summary>
+    [HttpPost("provision-users")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<IActionResult> ProvisionUsers()
+    {
+        var employees = await db.Employees
+            .Where(e => e.Status == EmployeeStatus.Active
+                     && !db.AppUsers.Any(u => u.EmployeeId == e.Id))
+            .OrderBy(e => e.FirstNameEn)
+            .ToListAsync();
+
+        // Lower-cased sets of existing usernames + emails to dodge the unique indexes.
+        var takenUsernames = (await db.AppUsers.Select(u => u.Username).ToListAsync())
+            .Select(x => x.ToLowerInvariant()).ToHashSet();
+        var takenEmails = (await db.AppUsers.Select(u => u.Email).ToListAsync())
+            .Select(x => x.ToLowerInvariant()).ToHashSet();
+
+        var created = new List<ProvisionedUser>();
+        foreach (var e in employees)
+        {
+            // Local part = firstName.lastName (Latin), stripped to alphanumerics.
+            // Falls back to the employee code if the English name is empty.
+            var first = new string((e.FirstNameEn ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            var last = new string((e.LastNameEn ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            var baseLocal = (first.Length > 0 || last.Length > 0)
+                ? string.Join(".", new[] { first, last }.Where(s => s.Length > 0))
+                : "emp" + (e.EmployeeCode ?? "").ToLowerInvariant();
+
+            var local = baseLocal;
+            var suffix = 1;
+            while (takenUsernames.Contains(local) || takenEmails.Contains(local + "@pulsejo.com"))
+            {
+                local = baseLocal + suffix;
+                suffix++;
+            }
+            takenUsernames.Add(local);
+            takenEmails.Add(local + "@pulsejo.com");
+
+            var password = Random.Shared.Next(100000, 1000000).ToString();  // 6-digit numeric
+            var email = local + "@pulsejo.com";
+
+            db.AppUsers.Add(new AppUser
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = e.Id,
+                Username = local,
+                Email = email,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                Role = "Employee",
+                IsActive = true,
+            });
+
+            created.Add(new ProvisionedUser(
+                LanguageExtensions.Localized($"{e.FirstNameAr} {e.LastNameAr}".Trim(), $"{e.FirstNameEn} {e.LastNameEn}".Trim()),
+                local, email, password));
+        }
+
+        await db.SaveChangesAsync();
+        return Ok(new { count = created.Count, users = created });
+    }
 }
 
 // Request DTOs
